@@ -1,0 +1,30 @@
+{
+  "name": "@wrong-nebula/rootcause",
+  "version": "0.1.0",
+  "description": "Headless pure-Rust WebAssembly procedural nature & world engine (10 flora species, hydrological water, Tangram 6+1 impostors, terrain, geology, eco, snow & 512-MAC neural clouds) with bit-exact Native == WASM parity.",
+  "type": "module",
+  "main": "./rootcause.mjs",
+  "types": "./rootcause.d.ts",
+  "exports": {
+    ".": {
+      "types": "./rootcause.d.ts",
+      "default": "./rootcause.mjs"
+    },
+    "./worker": {
+      "types": "./rootcause.d.ts",
+      "default": "./rootcause-worker.mjs"
+    },
+    "./wasm": "./rootcause_wasm.wasm"
+  },
+  "files": [
+    "rootcause.mjs",
+    "rootcause-worker.mjs",
+    "worker.mjs",
+    "rootcause.d.ts",
+    "rootcause_wasm.wasm"
+  ],
+  "license": "MIT OR Apache-2.0",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "rootcause",
+  "displayName": "Rootcause Nature & World Engine",
+  "description": "Generate deterministic, watertight 3D flora (10 species), hydrological rivers/lakes, eroded terrains, fractured rocks with 3D moss, Tangram 6+1 impostors, snow, and 512-MAC neural clouds via a 4-tool MCP server (~354 tokens).",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Build an eroded alpine valley with rivers, a glacial lake, limestone cliffs, and a Tangram 6+1 pine forest for Unreal Engine 5",
+    "Generate a mature Scots Pine with blueprint silhouette guidance, Quigley wind animation, and Pivot Painter 2.0 EXRs",
+    "Create a mossy fjord overhang boulder with chronological fractures and path-trace it with Jolteon"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rootcause": {
+      "command": "rootcause",
+      "args": ["mcp"]
+    }
+  }
+}

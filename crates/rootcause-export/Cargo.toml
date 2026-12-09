@@ -1,0 +1,18 @@
+[package]
+name = "rootcause-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+rootcause-core = { path = "../rootcause-core" }
+rootcause-flora = { path = "../rootcause-flora" }
+rootcause-impostor = { path = "../rootcause-impostor" }
+rootcause-physics = { path = "../rootcause-physics" }
+rootcause-terrain = { path = "../rootcause-terrain" }
+rootcause-geology = { path = "../rootcause-geology" }
+rootcause-eco = { path = "../rootcause-eco" }
+rootcause-atmo = { path = "../rootcause-atmo" }
+serde.workspace = true
+serde_json.workspace = true

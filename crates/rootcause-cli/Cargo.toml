@@ -1,0 +1,19 @@
+[package]
+name = "rootcause-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rootcause"
+path = "src/main.rs"
+
+[dependencies]
+glam.workspace = true
+rootcause-core = { path = "../rootcause-core" }
+rootcause-export = { path = "../rootcause-export" }
+rootcause-flora = { path = "../rootcause-flora" }
+rootcause-impostor = { path = "../rootcause-impostor" }
+rootcause-physics = { path = "../rootcause-physics" }
+rootcause-terrain = { path = "../rootcause-terrain" }
+serde_json.workspace = true

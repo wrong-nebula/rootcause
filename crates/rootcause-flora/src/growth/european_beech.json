@@ -1,0 +1,18 @@
+{
+  "juvenile_trunk_leader_bonus": 0.27,
+  "lateral_habit": {
+    "lower_angle_deg": 4,
+    "upper_angle_deg": 49,
+    "response": 0.17,
+    "short_shoot_fraction": 0.25,
+    "low_limb_insertion_m": 4.0,
+    "inner_fork_zone_m": 2.6
+  },
+  "dominance": 1.13,
+  "branch_angle_deg": 52,
+  "stiffness_gpa": 11.5,
+  "upward_pull": 0.1,
+  "shoot_m": 0.53,
+  "fork_probability": 0.34,
+  "density_kg_m3": 740
+}

@@ -1,0 +1,11 @@
+[package]
+name = "rootcause-physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+rootcause-core = { path = "../rootcause-core" }
+rootcause-flora = { path = "../rootcause-flora" }
+serde.workspace = true

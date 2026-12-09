@@ -1,0 +1,16 @@
+[package]
+name = "rootcause-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Zero-dependency WebAssembly bindings for the Rootcause procedural nature engine (bit-exact Native == WASM parity)."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rootcause-core = { path = "../rootcause-core" }
+rootcause-export = { path = "../rootcause-export" }
+serde.workspace = true
+serde_json.workspace = true

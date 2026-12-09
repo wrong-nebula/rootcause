@@ -1,0 +1,24 @@
+{
+  "dominance": 1.55,
+  "branch_angle_deg": 78,
+  "stiffness_gpa": 10.6,
+  "density_kg_m3": 560,
+  "upward_pull": 0.04,
+  "shoot_m": 0.74,
+  "fork_probability": 0.3,
+  "layered_crown": {
+    "tier_interval": 2,
+    "buds_per_tier": 3,
+    "low_angle_deg": -5,
+    "high_angle_deg": 23,
+    "twig_angle_deg": -32,
+    "response": 0.7,
+    "lateral_extension": 0.4,
+    "outer_lift_deg": 18,
+    "level_run_m": [
+      2.4,
+      3.0
+    ],
+    "upright_crown_height_m": 26
+  }
+}

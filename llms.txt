@@ -1,0 +1,9 @@
+# RootCause
+
+> Procedural world generation for terrain, rocks, vegetation and ecosystems.
+
+## Agent resources
+
+- [Project guide](README.md): Setup and examples.
+- [Agent skill](plugin/skills/rootcause/SKILL.md): Native commands and engine workflows.
+- [Cross-engine goal planner](https://github.com/wrong-nebula/forma/blob/main/examples/goal-planner/README.md): Request named products from one engine or combine compatible producers in any dependency order.

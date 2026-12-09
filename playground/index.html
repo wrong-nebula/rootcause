@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rootcause — Interactive WASM + Three.js Nature Studio</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>ROOTCAUSE</h1>
+        <span class="tag">Pure-Rust WASM + Three.js</span>
+      </div>
+      <div class="topbar-status">
+        <span id="wasm-status" class="pill pill-loading">Loading WASM…</span>
+        <span id="eval-time" class="pill pill-muted">—</span>
+        <div class="tx-group" title="O(1) Copy-on-Write Scene Transactions">
+          <button id="btn-undo" class="btn btn-ghost" disabled>Undo</button>
+          <button id="btn-redo" class="btn btn-ghost" disabled>Redo</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace -->
+    <main class="workspace">
+      <!-- Left: Presets + Rootcause-Pipe Editor + Exports -->
+      <aside class="sidebar">
+        <section class="panel-section">
+          <div class="section-head">
+            <label for="preset-select">Preset Scene</label>
+            <a href="./growth.html" class="hint">Explore 108 tree species ↗</a>
+          </div>
+          <select id="preset-select" class="select-input"></select>
+        </section>
+
+        <details class="panel-section biome-studio" open>
+          <summary class="section-head biome-studio-summary">
+            <span>Biome, Desert &amp; Planet Studio</span>
+            <span class="hint">14 WWF · 6 Weather</span>
+          </summary>
+          <div class="studio-grid">
+            <select id="biome-select" class="select-input select-sm" title="WWF Terrestrial Biome">
+              <option value="01_tropical_moist">01 · Tropical Moist</option>
+              <option value="02_tropical_dry">02 · Tropical Dry</option>
+              <option value="03_tropical_conifer">03 · Tropical Conifer</option>
+              <option value="04_temperate_broadleaf">04 · Temperate Broadleaf</option>
+              <option value="05_temperate_conifer" selected>05 · Temperate Conifer</option>
+              <option value="06_boreal_taiga">06 · Boreal Taiga</option>
+              <option value="07_savanna">07 · Savanna</option>
+              <option value="08_temperate_grassland">08 · Temperate Grassland</option>
+              <option value="09_flooded_grassland">09 · Flooded Grassland</option>
+              <option value="10_montane_grassland">10 · Montane Grassland</option>
+              <option value="11_tundra">11 · Tundra</option>
+              <option value="12_mediterranean">12 · Mediterranean</option>
+              <option value="13_desert">13 · Desert (directed-desert)</option>
+              <option value="14_mangroves">14 · Coastal Mangroves</option>
+            </select>
+            <select id="desert-sub-select" class="select-input select-sm" title="directed-desert Geology Sub-Biome">
+              <option value="scrub">Desert: Scrub</option>
+              <option value="gypsum">Desert: Gypsum</option>
+              <option value="red_outback">Desert: Red Outback</option>
+              <option value="oasis_erg">Desert: Oasis Erg</option>
+              <option value="sahara_dunes">Desert: Sahara Dunes</option>
+            </select>
+            <select id="weather-select" class="select-input select-sm" title="Coupled Physical Weather">
+              <option value="fair">Weather: Fair Cumulus</option>
+              <option value="cloudy">Weather: Cloudy</option>
+              <option value="overcast">Weather: Overcast</option>
+              <option value="fog_whiteout">Weather: Fog Whiteout</option>
+              <option value="rain_storm">Weather: Rain Storm</option>
+              <option value="winter_snow">Weather: Winter Snow</option>
+            </select>
+            <label class="studio-slider" title="Conifer Canopy & Terrain Snow Load">
+              <span>Snow</span>
+              <input id="snow-load-slider" type="range" min="0" max="1" step="0.05" value="0" />
+              <span id="snow-load-val">0.00</span>
+            </label>
+          </div>
+          <div class="studio-actions">
+            <button id="btn-gen-biome" class="btn btn-primary btn-sm">Generate Biome World</button>
+          </div>
+          <div class="planet-row">
+            <label class="coord-field"><span>Lat</span><input id="planet-lat" type="number" min="-85" max="85" step="1" value="64" /></label>
+            <label class="coord-field"><span>Lon</span><input id="planet-lon" type="number" min="-180" max="180" step="1" value="26" /></label>
+            <label class="coord-field"><span>Elev</span><input id="planet-elev" type="number" min="0" max="4500" step="50" value="320" /></label>
+            <button id="btn-gen-planet" class="btn btn-secondary btn-sm">Planet Tile</button>
+          </div>
+        </details>
+
+        <section class="panel-section editor-section">
+          <div class="section-head">
+            <label for="pipe-editor">Rootcause-Pipe DSL</label>
+            <span class="hint">⌘/Ctrl + Enter to run</span>
+          </div>
+          <textarea id="pipe-editor" class="code-editor" spellcheck="false"></textarea>
+          <div id="error-banner" class="error-banner hidden"></div>
+          <div class="editor-actions">
+            <button id="btn-eval" class="btn btn-primary">Evaluate Pipeline</button>
+            <button id="btn-spec" class="btn btn-ghost" title="Show compact Rootcause-Pipe DSL spec">DSL Spec</button>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-head">
+            <span>Evaluated Assets</span>
+            <span id="asset-count" class="hint">0</span>
+          </div>
+          <div id="asset-pills" class="pill-list"></div>
+        </section>
+
+        <section class="panel-section">
+          <div class="section-head">
+            <span>Export Current Asset</span>
+            <span class="hint">Client-side WASM</span>
+          </div>
+          <div id="export-buttons" class="export-grid">
+            <button class="btn btn-secondary" data-export="glb">.glb Mesh</button>
+            <button class="btn btn-secondary" data-export="quad_png">4-View PNG</button>
+            <button class="btn btn-secondary" data-export="lookdev6_png">6-Frame Lookdev</button>
+            <button class="btn btn-secondary" data-export="extra" id="btn-export-extra" disabled>Extra Bundle</button>
+          </div>
+        </section>
+
+        <section class="panel-section metrics-compact">
+          <div class="section-head">
+            <span>Asset Telemetry</span>
+            <span id="lint-pill" class="pill pill-muted">—</span>
+          </div>
+          <div id="telemetry-grid" class="stat-grid"></div>
+        </section>
+      </aside>
+
+      <!-- Right: 3D Three.js Canvas + Bottom Inspector Drawer -->
+      <section class="stage-column">
+        <div class="viewport-wrap">
+          <canvas id="three-canvas"></canvas>
+
+          <!-- Top-left floating viewport controls -->
+          <div class="hud-toolbar hud-top-left">
+            <div class="seg-group" id="mesh-mode-group">
+              <button class="seg active" data-mode="lod0">LOD0 Mesh</button>
+              <button class="seg" data-mode="tangram6" id="btn-mode-tangram" disabled>Tangram 6+1</button>
+              <button class="seg" data-mode="far1" id="btn-mode-far1" disabled>Far1 (1-Tri)</button>
+              <button class="seg" data-mode="smart_aabb" id="btn-mode-smart" disabled>SmartImposter 1-Box</button>
+              <button class="seg" data-mode="world" id="btn-mode-world" disabled>World Composer</button>
+            </div>
+            <button id="btn-wireframe" class="btn btn-hud">Wireframe</button>
+            <button id="btn-orbit" class="btn btn-hud">Auto-Orbit</button>
+            <button id="btn-reset-cam" class="btn btn-hud">Reset View</button>
+          </div>
+
+          <!-- Top-right lighting switcher -->
+          <div class="hud-toolbar hud-top-right">
+            <div class="seg-group" id="env-group">
+              <button class="seg active" data-env="clear_day">Clear Day</button>
+              <button class="seg" data-env="golden_hour">Golden Hour</button>
+              <button class="seg" data-env="overcast">Overcast</button>
+            </div>
+          </div>
+
+          <!-- Bottom-left Quigley Wind Playback bar (visible on animated flora) -->
+          <div id="wind-bar" class="hud-wind hidden">
+            <button id="btn-wind-play" class="btn btn-primary btn-sm">Pause Wind</button>
+            <label class="wind-slider-label">
+              <span>Speed</span>
+              <input id="wind-speed" type="range" min="0.2" max="2.5" step="0.1" value="1.0" />
+              <span id="wind-speed-val">1.0×</span>
+            </label>
+            <span id="wind-meta" class="wind-meta"></span>
+          </div>
+
+          <!-- Bottom-left 50k-Tree Instanced World Forest Benchmark bar -->
+          <div id="forest-bar" class="hud-wind hidden">
+            <div class="seg-group" id="forest-count-group" title="GPU-instanced tree count">
+              <button class="seg active" data-count="eco">Eco</button>
+              <button class="seg" data-count="5000">5k</button>
+              <button class="seg" data-count="20000">20k</button>
+              <button class="seg" data-count="50000">50k Forest</button>
+            </div>
+            <div class="seg-group" id="forest-cutout-group" title="Compare Tangram 6+1 + Far1 vs Quad">
+              <button class="seg active" data-cutout="tangram_far1">Tangram 6+1</button>
+              <button class="seg" data-cutout="tangram6">Tangram 6</button>
+              <button class="seg" data-cutout="quad">Quad 2-Tri</button>
+            </div>
+            <span id="forest-perf" class="wind-meta">—</span>
+          </div>
+
+          <!-- Bottom-right FPS & hash badge -->
+          <div class="hud-badge hud-bottom-right">
+            <span id="viewport-info">0 tris</span>
+          </div>
+        </div>
+
+        <!-- Bottom Inspector Drawer -->
+        <div class="inspector-drawer">
+          <div class="inspector-tabs">
+            <button class="tab active" data-tab="diagnostics">Diagnostics &amp; Atlases</button>
+            <button class="tab" data-tab="wgsl">Neural WGSL Shaders</button>
+            <button class="tab" data-tab="json">Inspect JSON</button>
+          </div>
+
+          <div id="tab-diagnostics" class="tab-pane active">
+            <div class="diag-toolbar">
+              <span id="diag-hint" class="hint">Render crisp PNG diagnostics &amp; impostor atlases directly inside WASM:</span>
+              <div id="diag-buttons" class="diag-btn-row"></div>
+            </div>
+            <div id="diag-gallery" class="diag-gallery"></div>
+          </div>
+
+          <div id="tab-wgsl" class="tab-pane">
+            <div class="wgsl-toolbar">
+              <div class="seg-group" id="wgsl-group">
+                <button class="seg active" data-wgsl="cloud_wgsl">512-MAC Neural Clouds</button>
+                <button class="seg" data-wgsl="snow_sss_wgsl">Snow SSS MLP</button>
+                <button class="seg" data-wgsl="impostor_relight_wgsl">Impostor Relight MLP</button>
+                <button class="seg" data-wgsl="smart_impostor_wgsl">SmartImposter WGSL</button>
+                <button class="seg" data-wgsl="smart_impostor_msl">SmartImposter Metal 3</button>
+              </div>
+              <button id="btn-copy-wgsl" class="btn btn-secondary btn-sm">Copy WGSL</button>
+            </div>
+            <pre id="wgsl-code" class="code-viewer"></pre>
+          </div>
+
+          <div id="tab-json" class="tab-pane">
+            <pre id="json-viewer" class="code-viewer"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Spec Modal -->
+  <dialog id="spec-modal" class="modal">
+    <div class="modal-head">
+      <h2>Rootcause-Pipe DSL Spec</h2>
+      <button id="btn-close-spec" class="btn btn-ghost">Close</button>
+    </div>
+    <pre id="spec-content" class="code-viewer"></pre>
+  </dialog>
+
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

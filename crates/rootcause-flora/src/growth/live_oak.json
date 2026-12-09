@@ -1,0 +1,9 @@
+{
+  "dominance": 1.03,
+  "branch_angle_deg": 77,
+  "stiffness_gpa": 10.0,
+  "density_kg_m3": 810,
+  "upward_pull": 0.018,
+  "shoot_m": 0.59,
+  "fork_probability": 0.42
+}

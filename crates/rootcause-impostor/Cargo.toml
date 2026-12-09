@@ -1,0 +1,10 @@
+[package]
+name = "rootcause-impostor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glam.workspace = true
+rootcause-core = { path = "../rootcause-core" }
+serde.workspace = true

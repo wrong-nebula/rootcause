@@ -1,0 +1,13 @@
+[package]
+name = "rootcause-geology"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust 3D strike/dip structural geology, finite elliptical joint-set fracture networks (chronological T-terminations), watertight Marching Tetrahedra SDF rock/cliff extraction (NM=0, B=0), terrain burial, and habitat-driven 3D volumetric moss."
+
+[dependencies]
+glam.workspace = true
+rootcause-core = { path = "../rootcause-core" }
+rootcause-terrain = { path = "../rootcause-terrain" }
+serde.workspace = true

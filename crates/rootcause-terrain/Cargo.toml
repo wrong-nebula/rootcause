@@ -1,0 +1,12 @@
+[package]
+name = "rootcause-terrain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Pure-Rust analytical erosion, Priority-Flood hydrology, PALIMPSEST geomorphometry (Tarboton D-inf, Zaksek SVF, RRIM, Roering creep), GEM-15 zero-drift detail, and aeolian continuum dunes + Swift-Hohenberg ripples."
+
+[dependencies]
+glam.workspace = true
+rootcause-core = { path = "../rootcause-core" }
+serde.workspace = true

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Annual tree growth · Rootcause</title>
+  <link rel="stylesheet" href="./growth.css">
+</head>
+<body>
+<header><a href="./">Rootcause</a><span> / </span>Annual tree growth</header>
+<main>
+  <section class="plate" aria-label="Tree model">
+    <div class="caption"><h1 id="specimen">European beech</h1><i id="latin">Fagus sylvatica</i></div>
+    <canvas id="model" tabindex="0" aria-label="Tree growth diagram. Drag or use left and right arrow keys to rotate."></canvas>
+    <div id="status" role="status">Growing specimen…</div>
+    <div class="plate-foot"><span>Drag to rotate</span><span id="measures"></span></div>
+  </section>
+  <aside>
+    <h2>Growth study</h2>
+    <label for="species-search">Find a tree</label>
+    <input id="species-search" type="search" placeholder="Common or scientific name" autocomplete="off">
+    <output id="match-count" aria-live="polite"></output>
+    <label for="species">Species</label>
+    <select id="species"><option value="european_beech">European beech</option><option value="silver_birch">Silver birch</option><option value="japanese_maple">Japanese maple</option><option value="live_oak">Live oak</option><option value="american_elm">American elm</option><option value="norway_spruce">Norway spruce</option><option value="european_larch">European larch</option><option value="southern_magnolia">Southern magnolia</option></select>
+    <section id="account" hidden aria-label="Botanical reference">
+      <p id="evidence"></p><p id="dimensions"></p><a id="source" target="_blank" rel="noopener noreferrer">Read species account ↗</a> <a id="study" target="_blank" rel="noopener noreferrer" hidden>Branch study ↗</a>
+    </section>
+    <a id="leaf-source" target="_blank" rel="noopener noreferrer" hidden>Botanical images ↗</a>
+    <label for="season">Season</label>
+    <select id="season"><option value="spring">Spring</option><option value="summer" selected>Summer</option><option value="autumn">Autumn</option><option value="winter">Winter</option></select>
+    <label for="foliage"><input id="foliage" type="checkbox" checked> Show foliage</label>
+    <label for="seed">Seed</label><input id="seed" type="number" value="42" min="0" max="4294967295" step="1">
+    <fieldset><legend>View</legend>
+      <label><input type="radio" name="view" value="tree" checked> Whole tree</label>
+      <label><input type="radio" name="view" value="light"> Light competition</label>
+      <label><input type="radio" name="view" value="energy"> Energy routing</label>
+      <label><input type="radio" name="view" value="load"> Structural load</label>
+    </fieldset>
+    <div id="load-mode" hidden>
+      <label for="load-color">Color branches by</label>
+      <select id="load-color"><option value="driver">Radius requirement</option><option value="moment">Bending moment</option></select>
+    </div>
+    <div id="key"></div>
+    <section id="joint-panel" aria-label="Joint measurements" hidden>
+      <label for="joint">Joint <input id="joint" type="number" min="0" step="1" value="0"></label>
+      <p>Click a branch to inspect its base.</p>
+      <output id="joint-driver" for="joint year"></output>
+      <dl id="joint-values"></dl>
+    </section>
+    <div class="timeline">
+      <label for="year">Age <output id="age" for="year">60 years</output></label>
+      <input id="year" type="range" min="0" max="60" value="60" disabled>
+      <button id="play" disabled>Play growth</button>
+    </div>
+  </aside>
+</main>
+<script type="module" src="./growth.mjs"></script>
+</body></html>

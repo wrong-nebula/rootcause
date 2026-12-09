@@ -1,0 +1,840 @@
+[
+  {
+    "slug": "african_tulip_tree",
+    "page": "https://ntbg.org/database/plants/detail/spathodea-campanulata"
+  },
+  {
+    "slug": "alpine_shrub",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-mugo/",
+    "green_hue_deg": 97,
+    "caption": "Photo of densely needled shoots",
+    "credit": "Thomas Glasgow",
+    "sample_region": [
+      0.22,
+      0.16,
+      0.71,
+      0.76
+    ]
+  },
+  {
+    "slug": "american_basswood",
+    "page": "https://plants.ces.ncsu.edu/plants/tilia-americana/",
+    "green_hue_deg": 100,
+    "caption": "Leaves",
+    "credit": "Patrick Brown",
+    "sample_region": [
+      0.35,
+      0.34,
+      0.7,
+      0.72
+    ]
+  },
+  {
+    "slug": "american_beech",
+    "page": "https://plants.ces.ncsu.edu/plants/fagus-grandifolia/"
+  },
+  {
+    "slug": "american_elm",
+    "page": "https://plants.ces.ncsu.edu/plants/ulmus-americana/",
+    "green_hue_deg": 89,
+    "caption": "Leaf",
+    "credit": "Jim Robbins",
+    "sample_region": [
+      0.2,
+      0.33,
+      0.64,
+      0.66
+    ]
+  },
+  {
+    "slug": "american_holly",
+    "page": "https://plants.ces.ncsu.edu/plants/ilex-opaca/",
+    "green_hue_deg": 79,
+    "caption": "Leaves & Berries - November - Warren Co., NC",
+    "credit": "Cathy DeWitt",
+    "sample_region": [
+      0.22,
+      0.22,
+      0.75,
+      0.57
+    ]
+  },
+  {
+    "slug": "american_persimmon",
+    "page": "https://plants.ces.ncsu.edu/plants/diospyros-virginiana/"
+  },
+  {
+    "slug": "american_sweetgum",
+    "page": "https://plants.ces.ncsu.edu/plants/liquidambar-styraciflua/"
+  },
+  {
+    "slug": "american_sycamore",
+    "page": "https://plants.ces.ncsu.edu/plants/platanus-occidentalis/"
+  },
+  {
+    "slug": "asian_persimmon",
+    "page": "https://plants.ces.ncsu.edu/plants/diospyros-kaki/",
+    "green_hue_deg": 80,
+    "caption": "leaves",
+    "credit": "FASTILY",
+    "sample_region": [
+      0.28,
+      0.37,
+      0.85,
+      0.67
+    ]
+  },
+  {
+    "slug": "austrian_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-nigra/"
+  },
+  {
+    "slug": "bald_cypress",
+    "page": "https://plants.ces.ncsu.edu/plants/taxodium-distichum/"
+  },
+  {
+    "slug": "balsam_fir",
+    "page": "https://plants.ces.ncsu.edu/plants/abies-balsamea/",
+    "green_hue_deg": 93,
+    "caption": "Closeup of a branch tip showing bright green needles",
+    "credit": "Eli Sagor",
+    "sample_region": [
+      0.2,
+      0.52,
+      0.75,
+      0.76
+    ]
+  },
+  {
+    "slug": "banana",
+    "page": "https://plants.ces.ncsu.edu/plants/musa-acuminata/"
+  },
+  {
+    "slug": "bigleaf_magnolia",
+    "page": "https://plants.ces.ncsu.edu/plants/magnolia-macrophylla/"
+  },
+  {
+    "slug": "bigleaf_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-macrophyllum/",
+    "green_hue_deg": 85,
+    "caption": "Bunch of brown samaras & leaves",
+    "credit": "biomebc",
+    "sample_region": [
+      0.04,
+      0.5,
+      0.71,
+      0.86
+    ]
+  },
+  {
+    "slug": "black_alder",
+    "page": "https://plants.ces.ncsu.edu/plants/alnus-glutinosa/",
+    "green_hue_deg": 96,
+    "caption": "Leaf",
+    "credit": "Alinja",
+    "sample_region": [
+      0.35,
+      0.37,
+      0.66,
+      0.72
+    ]
+  },
+  {
+    "slug": "black_locust",
+    "page": "https://plants.ces.ncsu.edu/plants/robinia-pseudoacacia/",
+    "green_hue_deg": 95,
+    "caption": "Leaves - July - Warren Co., NC",
+    "credit": "Cathy DeWitt",
+    "sample_region": [
+      0.12,
+      0.17,
+      0.49,
+      0.69
+    ]
+  },
+  {
+    "slug": "black_tupelo",
+    "page": "https://plants.ces.ncsu.edu/plants/nyssa-sylvatica/"
+  },
+  {
+    "slug": "black_walnut",
+    "page": "https://plants.ces.ncsu.edu/plants/juglans-nigra/"
+  },
+  {
+    "slug": "boxelder",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-negundo/"
+  },
+  {
+    "slug": "bur_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-macrocarpa/",
+    "green_hue_deg": 66,
+    "caption": "Acorn and Leaf Detail",
+    "credit": "Jim Robbins",
+    "sample_region": [
+      0.32,
+      0.43,
+      0.68,
+      0.63
+    ]
+  },
+  {
+    "slug": "carolina_silverbell",
+    "page": "https://plants.ces.ncsu.edu/plants/halesia-carolina/"
+  },
+  {
+    "slug": "cedar_of_lebanon",
+    "page": "https://plants.ces.ncsu.edu/plants/cedrus-libani/"
+  },
+  {
+    "slug": "chinese_parasol_tree",
+    "page": "https://plants.ces.ncsu.edu/plants/firmiana-simplex/"
+  },
+  {
+    "slug": "chinese_pistache",
+    "page": "https://plants.ces.ncsu.edu/plants/pistacia-chinensis/"
+  },
+  {
+    "slug": "coastal_redwood",
+    "page": "https://plants.ces.ncsu.edu/plants/sequoia-sempervirens/",
+    "green_hue_deg": 145,
+    "caption": "Needled evergreen leaves.",
+    "credit": "Jim Robbins",
+    "sample_region": [
+      0.18,
+      0.25,
+      0.82,
+      0.77
+    ]
+  },
+  {
+    "slug": "colorado_blue_spruce",
+    "page": "https://plants.ces.ncsu.edu/plants/picea-pungens/"
+  },
+  {
+    "slug": "common_hackberry",
+    "page": "https://plants.ces.ncsu.edu/plants/celtis-occidentalis/"
+  },
+  {
+    "slug": "cork_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-suber/",
+    "green_hue_deg": 90,
+    "caption": "Leaves",
+    "credit": "Krzysztof Ziarnek, Kenraiz",
+    "sample_region": [
+      0.21,
+      0.31,
+      0.8,
+      0.76
+    ]
+  },
+  {
+    "slug": "cucumber_magnolia",
+    "page": "https://plants.ces.ncsu.edu/plants/magnolia-acuminata/"
+  },
+  {
+    "slug": "dawn_redwood",
+    "page": "https://plants.ces.ncsu.edu/plants/metasequoia-glyptostroboides/"
+  },
+  {
+    "slug": "deodar_cedar",
+    "page": "https://plants.ces.ncsu.edu/plants/cedrus-deodara/"
+  },
+  {
+    "slug": "douglas_fir",
+    "page": "https://plants.ces.ncsu.edu/plants/pseudotsuga-menziesii/",
+    "green_hue_deg": 86,
+    "caption": "Needles",
+    "credit": "Arthur Chapman",
+    "sample_region": [
+      0.22,
+      0.34,
+      0.77,
+      0.62
+    ]
+  },
+  {
+    "slug": "eastern_hemlock",
+    "page": "https://plants.ces.ncsu.edu/plants/tsuga-canadensis/",
+    "green_hue_deg": 78,
+    "caption": "Leaves",
+    "credit": "Jina Lee",
+    "sample_region": [
+      0.34,
+      0.15,
+      0.65,
+      0.71
+    ]
+  },
+  {
+    "slug": "eastern_redbud",
+    "page": "https://plants.ces.ncsu.edu/plants/cercis-canadensis-ruby-falls/"
+  },
+  {
+    "slug": "eastern_redcedar",
+    "page": "https://plants.ces.ncsu.edu/plants/juniperus-virginiana/"
+  },
+  {
+    "slug": "eastern_white_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-strobus/"
+  },
+  {
+    "slug": "english_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-robur/",
+    "green_hue_deg": 112,
+    "caption": "Leaves",
+    "credit": "GFDL",
+    "sample_region": [
+      0.33,
+      0.22,
+      0.69,
+      0.69
+    ]
+  },
+  {
+    "slug": "english_walnut",
+    "page": "https://plants.ces.ncsu.edu/plants/juglans-regia/"
+  },
+  {
+    "slug": "european_beech",
+    "page": "https://plants.ces.ncsu.edu/plants/fagus-sylvatica/"
+  },
+  {
+    "slug": "european_hornbeam",
+    "page": "https://plants.ces.ncsu.edu/plants/carpinus-betulus/"
+  },
+  {
+    "slug": "european_larch",
+    "page": "https://plants.ces.ncsu.edu/plants/larix-decidua/"
+  },
+  {
+    "slug": "fern",
+    "page": "https://plants.ces.ncsu.edu/plants/dryopteris-filix-mas/"
+  },
+  {
+    "slug": "field_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-campestre/",
+    "green_hue_deg": 78,
+    "caption": "3-5 palmately lobed green leaves",
+    "credit": "Free Photos and Art",
+    "sample_region": [
+      0.21,
+      0.25,
+      0.7,
+      0.76
+    ]
+  },
+  {
+    "slug": "flowering_dogwood",
+    "page": "https://plants.ces.ncsu.edu/plants/cornus-florida/"
+  },
+  {
+    "slug": "fraser_fir",
+    "page": "https://plants.ces.ncsu.edu/plants/abies-fraseri/",
+    "green_hue_deg": 113,
+    "caption": "Close up of a brown round leaf bud",
+    "credit": "Tim Sackton",
+    "sample_region": [
+      0.12,
+      0.21,
+      0.41,
+      0.64
+    ]
+  },
+  {
+    "slug": "giant_sequoia",
+    "page": "https://plants.ces.ncsu.edu/plants/sequoiadendron-giganteum/"
+  },
+  {
+    "slug": "golden_rain_tree",
+    "page": "https://plants.ces.ncsu.edu/plants/koelreuteria-paniculata/"
+  },
+  {
+    "slug": "hinoki_cypress",
+    "page": "https://plants.ces.ncsu.edu/plants/chamaecyparis-obtusa-crippsii/"
+  },
+  {
+    "slug": "honey_locust",
+    "page": "https://plants.ces.ncsu.edu/plants/gleditsia-triacanthos/"
+  },
+  {
+    "slug": "horse_chestnut",
+    "page": "https://plants.ces.ncsu.edu/plants/aesculus-hippocastanum/"
+  },
+  {
+    "slug": "italian_stone_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-pinea/"
+  },
+  {
+    "slug": "jacaranda",
+    "page": "https://plants.ces.ncsu.edu/plants/jacaranda-mimosifolia/",
+    "green_hue_deg": 95,
+    "caption": "One fern-like bipinnate leaf",
+    "credit": "Chic",
+    "sample_region": [
+      0.14,
+      0.3,
+      0.77,
+      0.75
+    ]
+  },
+  {
+    "slug": "japanese_cedar",
+    "page": "https://plants.ces.ncsu.edu/plants/cryptomeria-japonica/",
+    "green_hue_deg": 96,
+    "caption": "Leaf closeup",
+    "credit": "Loz Pycock",
+    "sample_region": [
+      0.45,
+      0.19,
+      0.78,
+      0.76
+    ]
+  },
+  {
+    "slug": "japanese_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-palmatum/"
+  },
+  {
+    "slug": "japanese_pagoda_tree",
+    "page": "https://plants.ces.ncsu.edu/plants/styphnolobium-japonicum/",
+    "green_hue_deg": 86,
+    "caption": "Leaf Close-up",
+    "credit": "Jim Robbins",
+    "sample_region": [
+      0.35,
+      0.28,
+      0.8,
+      0.66
+    ]
+  },
+  {
+    "slug": "japanese_red_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-densiflora/",
+    "green_hue_deg": 71,
+    "caption": "bright green needles 3-5 inches long",
+    "credit": "Cathy DeWitt",
+    "sample_region": [
+      0.32,
+      0.28,
+      0.79,
+      0.73
+    ]
+  },
+  {
+    "slug": "japanese_snowbell",
+    "page": "https://plants.ces.ncsu.edu/plants/styrax-japonicus/"
+  },
+  {
+    "slug": "japanese_white_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-parviflora/"
+  },
+  {
+    "slug": "japanese_zelkova",
+    "page": "https://plants.ces.ncsu.edu/plants/zelkova-serrata/"
+  },
+  {
+    "slug": "katsura_tree",
+    "page": "https://plants.ces.ncsu.edu/plants/cercidiphyllum-japonicum/",
+    "green_hue_deg": 141,
+    "caption": "Katsura leaf",
+    "credit": "Lucy Bradley",
+    "sample_region": [
+      0.2,
+      0.21,
+      0.78,
+      0.68
+    ]
+  },
+  {
+    "slug": "kentucky_coffeetree",
+    "page": "https://plants.ces.ncsu.edu/plants/gymnocladus-dioicus/"
+  },
+  {
+    "slug": "kobus_magnolia",
+    "page": "https://plants.ces.ncsu.edu/plants/magnolia-kobus/"
+  },
+  {
+    "slug": "korean_fir",
+    "page": "https://plants.ces.ncsu.edu/plants/abies-koreana/",
+    "green_hue_deg": 83,
+    "caption": "Brown leaf bud",
+    "credit": "Anne Worner",
+    "sample_region": [
+      0.15,
+      0.32,
+      0.71,
+      0.53
+    ]
+  },
+  {
+    "slug": "kousa_dogwood",
+    "page": "https://plants.ces.ncsu.edu/plants/cornus-kousa/"
+  },
+  {
+    "slug": "littleleaf_linden",
+    "page": "https://plants.ces.ncsu.edu/plants/tilia-cordata/"
+  },
+  {
+    "slug": "live_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-virginiana/"
+  },
+  {
+    "slug": "loblolly_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-taeda/"
+  },
+  {
+    "slug": "longleaf_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-palustris/"
+  },
+  {
+    "slug": "loquat",
+    "page": "https://plants.ces.ncsu.edu/plants/eriobotrya-japonica/",
+    "green_hue_deg": 114,
+    "caption": "leaves",
+    "credit": "David J. Stang",
+    "sample_region": [
+      0.12,
+      0.42,
+      0.78,
+      0.68
+    ]
+  },
+  {
+    "slug": "northern_red_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-rubra/"
+  },
+  {
+    "slug": "northern_white_cedar",
+    "page": "https://plants.ces.ncsu.edu/plants/thuja-occidentalis/",
+    "green_hue_deg": 85,
+    "caption": "Leaf",
+    "credit": "Superior National Forest",
+    "sample_region": [
+      0.4,
+      0.32,
+      0.71,
+      0.76
+    ]
+  },
+  {
+    "slug": "norway_spruce",
+    "page": "https://plants.ces.ncsu.edu/plants/picea-abies/"
+  },
+  {
+    "slug": "olive",
+    "page": "https://plants.ces.ncsu.edu/plants/olea-europaea/",
+    "green_hue_deg": 82,
+    "caption": "Leaf closeup",
+    "credit": "Ron Matsumoto",
+    "sample_region": [
+      0.12,
+      0.14,
+      0.35,
+      0.59
+    ]
+  },
+  {
+    "slug": "paper_birch",
+    "page": "https://plants.ces.ncsu.edu/plants/betula-papyrifera/",
+    "green_hue_deg": 116,
+    "caption": "leaves",
+    "credit": "Krzysztof Ziarnek, Kenraiz",
+    "sample_region": [
+      0.51,
+      0.24,
+      0.84,
+      0.55
+    ]
+  },
+  {
+    "slug": "paper_mulberry",
+    "page": "https://plants.ces.ncsu.edu/plants/broussonetia-papyrifera/"
+  },
+  {
+    "slug": "paperbark_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-griseum/",
+    "green_hue_deg": 92,
+    "caption": "Trifolate compound leaves",
+    "credit": "Maggie",
+    "sample_region": [
+      0.52,
+      0.2,
+      0.88,
+      0.65
+    ]
+  },
+  {
+    "slug": "pecan",
+    "page": "https://plants.ces.ncsu.edu/plants/carya-illinoinensis/",
+    "green_hue_deg": 123,
+    "caption": "Leaves",
+    "credit": "Mollsie",
+    "sample_region": [
+      0.27,
+      0.31,
+      0.74,
+      0.73
+    ]
+  },
+  {
+    "slug": "persian_ironwood",
+    "page": "https://plants.ces.ncsu.edu/plants/parrotia-persica/"
+  },
+  {
+    "slug": "peruvian_pepper_tree",
+    "page": "https://calphotos.berkeley.edu/cgi/img_query?where-taxon=Schinus+molle"
+  },
+  {
+    "slug": "pin_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-palustris/",
+    "green_hue_deg": 103,
+    "caption": "Close up of leaf",
+    "credit": "Rafael Medina",
+    "sample_region": [
+      0.23,
+      0.28,
+      0.69,
+      0.72
+    ]
+  },
+  {
+    "slug": "ponderosa_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-ponderosa/"
+  },
+  {
+    "slug": "princess_tree",
+    "page": "https://plants.ces.ncsu.edu/plants/paulownia-tomentosa/"
+  },
+  {
+    "slug": "red_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-rubrum/"
+  },
+  {
+    "slug": "river_birch",
+    "page": "https://plants.ces.ncsu.edu/plants/betula-nigra/",
+    "green_hue_deg": 99,
+    "caption": "Shoot with alternate ovate leaves.",
+    "credit": "Maggie and her camera",
+    "sample_region": [
+      0.4,
+      0.37,
+      0.76,
+      0.67
+    ]
+  },
+  {
+    "slug": "royal_poinciana",
+    "page": "https://etc.usf.edu/clippix/picture/royal-poiciana-frond.html"
+  },
+  {
+    "slug": "sassafras",
+    "page": "https://plants.ces.ncsu.edu/plants/sassafras-albidum/",
+    "green_hue_deg": 110,
+    "caption": "Leaves",
+    "credit": "Kenny Wixted",
+    "sample_region": [
+      0.22,
+      0.19,
+      0.73,
+      0.53
+    ]
+  },
+  {
+    "slug": "scots_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-sylvestris/"
+  },
+  {
+    "slug": "serbian_spruce",
+    "page": "https://plants.ces.ncsu.edu/plants/picea-omorika/"
+  },
+  {
+    "slug": "shagbark_hickory",
+    "page": "https://plants.ces.ncsu.edu/plants/carya-ovata/",
+    "green_hue_deg": 79,
+    "caption": "Leaves",
+    "credit": "Rafael Medina",
+    "sample_region": [
+      0.28,
+      0.33,
+      0.73,
+      0.74
+    ]
+  },
+  {
+    "slug": "shortleaf_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-echinata/"
+  },
+  {
+    "slug": "silver_birch",
+    "page": "https://plants.ces.ncsu.edu/plants/betula-pendula/",
+    "green_hue_deg": 97,
+    "caption": "leaf",
+    "credit": "Donald Hobern",
+    "sample_region": [
+      0.3,
+      0.31,
+      0.69,
+      0.75
+    ]
+  },
+  {
+    "slug": "silver_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-saccharinum/",
+    "green_hue_deg": 82,
+    "caption": "Foliage",
+    "credit": "Olegivvit",
+    "sample_region": [
+      0.24,
+      0.22,
+      0.74,
+      0.68
+    ]
+  },
+  {
+    "slug": "snow_gum",
+    "page": "https://www.anbg.gov.au/cgi-bin/apiiName?030=Eucalyptus+pauciflora"
+  },
+  {
+    "slug": "sourwood",
+    "page": "https://plants.ces.ncsu.edu/plants/oxydendrum-arboreum/"
+  },
+  {
+    "slug": "southern_magnolia",
+    "page": "https://plants.ces.ncsu.edu/plants/magnolia-grandiflora/"
+  },
+  {
+    "slug": "strawberry_tree",
+    "page": "https://plants.ces.ncsu.edu/plants/arbutus-unedo/"
+  },
+  {
+    "slug": "sugar_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-saccharum/",
+    "green_hue_deg": 117,
+    "caption": "leaf",
+    "credit": "Superior National Forest",
+    "sample_region": [
+      0.25,
+      0.25,
+      0.72,
+      0.7
+    ]
+  },
+  {
+    "slug": "sweet_cherry",
+    "page": "https://plants.ces.ncsu.edu/plants/prunus-avium/",
+    "green_hue_deg": 93,
+    "caption": "leaf",
+    "credit": "Derek Ramsey",
+    "sample_region": [
+      0.3,
+      0.23,
+      0.74,
+      0.71
+    ]
+  },
+  {
+    "slug": "sweet_chestnut",
+    "page": "https://plants.ces.ncsu.edu/plants/castanea-sativa/"
+  },
+  {
+    "slug": "sycamore_maple",
+    "page": "https://plants.ces.ncsu.edu/plants/acer-pseudoplatanus/"
+  },
+  {
+    "slug": "tamarack",
+    "page": "https://mortonarb.org/plant-and-protect/trees-and-plants/tamarack/"
+  },
+  {
+    "slug": "tulip_tree",
+    "page": "https://plants.ces.ncsu.edu/plants/liriodendron-tulipifera/",
+    "green_hue_deg": 106,
+    "caption": "Close-up of the distinctively shaped, 4-lobed leaf.",
+    "credit": "Cathy Dewitt",
+    "sample_region": [
+      0.26,
+      0.28,
+      0.7,
+      0.76
+    ]
+  },
+  {
+    "slug": "tussock_grass",
+    "page": "https://plants.ces.ncsu.edu/plants/festuca-glauca/"
+  },
+  {
+    "slug": "virginia_pine",
+    "page": "https://plants.ces.ncsu.edu/plants/pinus-virginiana/",
+    "green_hue_deg": 83,
+    "caption": "Two needles per bundle - comparison photo of Pinus pungens",
+    "credit": "Thomas Glasgow",
+    "sample_region": [
+      0.46,
+      0.32,
+      0.68,
+      0.68
+    ]
+  },
+  {
+    "slug": "weeping_bottlebrush",
+    "page": "https://plants.ces.ncsu.edu/plants/melaleuca-viminalis/",
+    "green_hue_deg": 99,
+    "caption": "Leaves",
+    "credit": "David J. Stang",
+    "sample_region": [
+      0.58,
+      0.39,
+      0.86,
+      0.69
+    ]
+  },
+  {
+    "slug": "weeping_willow",
+    "page": "https://plants.ces.ncsu.edu/plants/salix-babylonica/"
+  },
+  {
+    "slug": "western_redcedar",
+    "page": "https://plants.ces.ncsu.edu/plants/thuja-plicata/",
+    "green_hue_deg": 86,
+    "caption": "Leaf detail",
+    "credit": "Rassil",
+    "sample_region": [
+      0.1,
+      0.25,
+      0.62,
+      0.74
+    ]
+  },
+  {
+    "slug": "white_fir",
+    "page": "https://plants.ces.ncsu.edu/plants/abies-concolor/"
+  },
+  {
+    "slug": "white_mulberry",
+    "page": "https://plants.ces.ncsu.edu/plants/morus-alba/"
+  },
+  {
+    "slug": "white_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-alba/"
+  },
+  {
+    "slug": "white_spruce",
+    "page": "https://burkeherbarium.org/imagecollection/photos.php?BrowseBy=SciName&SciName=Picea+glauca"
+  },
+  {
+    "slug": "willow_oak",
+    "page": "https://plants.ces.ncsu.edu/plants/quercus-phellos/",
+    "green_hue_deg": 103,
+    "caption": "Narrow, willow-like leaves.",
+    "credit": "Michael Wolf",
+    "sample_region": [
+      0.26,
+      0.28,
+      0.66,
+      0.74
+    ]
+  },
+  {
+    "slug": "yellow_birch",
+    "page": "https://plants.ces.ncsu.edu/plants/betula-alleghaniensis/"
+  }
+]

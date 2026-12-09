@@ -1,0 +1,13 @@
+[package]
+name = "rootcause-atmo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Wind-sculpted snowpack/sastrugi/lee-drifts, Whiteout overcast lux/SH lighting, Grassi 512-MAC Neural Volumetric Clouds, Inline Snow SSS MLP, and Impostor Relight Residual MLP."
+
+[dependencies]
+glam.workspace = true
+rootcause-core = { path = "../rootcause-core" }
+rootcause-terrain = { path = "../rootcause-terrain" }
+serde.workspace = true

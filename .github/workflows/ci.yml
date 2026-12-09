@@ -1,0 +1,87 @@
+name: Rootcause CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  test-and-cli:
+    name: Test & Native CLI (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+      - name: Build native release CLI
+        run: cargo build --release -p rootcause-cli
+
+      - name: Enforce native CLI < 10 MB budget
+        shell: bash
+        run: |
+          BIN="target/release/rootcause"
+          if [ -f "target/release/rootcause.exe" ]; then BIN="target/release/rootcause.exe"; fi
+          SIZE=$(wc -c < "$BIN")
+          echo "Native CLI size: ${SIZE} bytes"
+          test "$SIZE" -lt 10485760
+
+  wasm-parity-and-kits:
+    name: WASM Build, Cross-ISA Parity & Engine Kits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable + wasm32-unknown-unknown
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release WASM module
+        run: |
+          cargo build -p rootcause-wasm --target wasm32-unknown-unknown --release
+          cp target/wasm32-unknown-unknown/release/rootcause_wasm.wasm pkg/rootcause_wasm.wasm
+
+      - name: Build release native CLI
+        run: cargo build --release -p rootcause-cli
+
+      - name: Run Native == WASM parity, MCP, Worker, Manifest, Init-Kit & Size Gates
+        run: node scripts/verify_parity.mjs
+
+      - name: Validate plugin & package JSON manifests
+        run: |
+          python3 -m json.tool plugin/plugin.json > /dev/null
+          python3 -m json.tool plugin/mcp_config.json > /dev/null
+          python3 -m json.tool pkg/package.json > /dev/null
+
+      - name: Verify Unreal Engine 5 Python importer against live merged bundle
+        run: |
+          mkdir -p /tmp/rc_ue5_ci
+          ./target/release/rootcause eval \
+            -e 'units("m"); seed(42); target("unreal5"); alpine = uplift_ridge(size=48, cell_m=5.0, peak_m=140.0, azimuth=25.0) | erode_analytical(time_myr=0.8, stages=12); water = water_network(terrain="alpine", river_thresh=0.032, lake_height_m=7.5, waterfall_deg=22.0); pine = tree("scots_pine", height=12.0) | leaves(mode="cards") | impostor(views=36, cell_px=48, proxy="tangram6"); forest = ecosystem(terrain="alpine", biome="temperate", years=35)' \
+            --out glb,impostor,height_r16,instances_csv,water_diag_png,manifest \
+            --out-dir /tmp/rc_ue5_ci
+          python3 integrations/unreal5/RootcauseWorldImport.py /tmp/rc_ue5_ci
