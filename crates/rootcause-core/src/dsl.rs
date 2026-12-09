@@ -12,6 +12,7 @@ Constructors:
   tree(species, growth=\"annual\", years=60) or
   grow_tree(species, years=60, seed=42, sag=true, record=false, season=\"summer\")
   tree(species, age=0.85, height=14.0, season=\"summer\", stratum=\"tall\", seed=42)
+  tree(\"scots_pine\", form=\"hero\"|\"stand\", limbs=69, crown_base=0.46, limb_reach=0.14, limb_pitch_deg=8.0, pipe_exponent=2.04, buckling_safety=1.78): stand = habit fitted to laser-scanned pines
   Discover 100 additional tree species, traits and references with inspect(detail=\"species\").
   understory(species=\"fern\"|\"alpine_shrub\"|\"tussock_grass\", age=0.85, height=0.8, season=\"summer\", seed=42)
   leaf(preset=\"beech\"|\"oak\"|\"maple\"|\"birch\"|\"tropical\", margin=\"serrate\"|\"lobed\"|\"dentate\"|\"crenate\"|\"entire\", seed=42)

@@ -105,6 +105,10 @@ pub struct TreeParams {
     /// Weather-driven snow dusting load on upward-facing foliage pads (`0.0..=1.0`, default `0.0`).
     #[serde(default)]
     pub snow_load: f32,
+    /// Measured stand-grown Scots pine habit (`tree("scots_pine", form="stand")` or any habit
+    /// keyword). `None` keeps the hand-drawn hero silhouette.
+    #[serde(default)]
+    pub scots_pine_habit: Option<scots_pine::ScotsPineHabit>,
 }
 
 impl TreeParams {
@@ -120,6 +124,7 @@ impl TreeParams {
             blueprint: None,
             dual_view: None,
             snow_load: 0.0,
+            scots_pine_habit: None,
         }
     }
 }

@@ -2,3 +2,6 @@
 .DS_Store
 *.log
 /out
+
+experiments/scots_pine_qsm/data/
+__pycache__/

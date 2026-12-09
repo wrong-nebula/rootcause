@@ -12,14 +12,98 @@ use crate::foliage::{append_folded_spray_card, generate_pine_needle_texture};
 use crate::species::TreeParams;
 use crate::tube::{append_branch_tubes, TubeStyle};
 use crate::{
-    enforce_allometry_and_pipe_model, BotanicalSkeleton, BranchSegment, GeneratedFlora,
+    enforce_allometry_and_pipe_model, enforce_allometry_with_junction_margin, BotanicalSkeleton, BranchSegment, GeneratedFlora,
     SpeciesPreset,
 };
 use glam::Vec3;
 use rootcause_core::{
     audit_manifold, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
 };
+use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
+
+/// Stand-grown Scots pine habit, fitted to TreeQSM models of laser-scanned pines
+/// (`experiments/scots_pine_qsm`). Limbs are spread along the stem instead of following the
+/// hand-drawn hero tiers, and limb radii come from the pipe model rather than a trunk ratio.
+///
+/// Not validated: on held-out pines it matches branch diameter and stem slenderness, but KS
+/// still rejects branch length, insertion height, insertion angle, branch count and fork
+/// area ratio (see the experiment README).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ScotsPineHabit {
+    /// First-order limbs on the stem.
+    pub limbs: u32,
+    /// Lowest limb insertion, as a fraction of tree height.
+    pub crown_base: f32,
+    /// Reach of a limb at the crown base, as a fraction of tree height.
+    pub limb_reach: f32,
+    /// Reach falls as `(1 - u)^reach_taper` from crown base (`u = 0`) to apex (`u = 1`).
+    pub reach_taper: f32,
+    /// Log-normal spread of individual limb reach.
+    pub reach_spread: f32,
+    /// Mean limb elevation above the horizontal at insertion, degrees.
+    pub limb_pitch_deg: f32,
+    /// Standard deviation of limb elevation, degrees.
+    pub pitch_spread_deg: f32,
+    /// Radius of the needle-bearing twigs the pipe model sums from, metres.
+    pub twig_radius_m: f32,
+    /// Pipe-model exponent `p` in `r_parent^p = sum r_child^p`.
+    pub pipe_exponent: f32,
+    /// McMahon buckling safety factor used as the wood radius floor.
+    pub buckling_safety: f32,
+}
+
+impl Default for ScotsPineHabit {
+    /// Best fit on 20 Belgian pines (`experiments/scots_pine_qsm/results/fit.json`).
+    fn default() -> Self {
+        Self {
+            limbs: 69,
+            crown_base: 0.46245,
+            limb_reach: 0.135946,
+            reach_taper: 1.16754,
+            reach_spread: 0.625801,
+            limb_pitch_deg: 7.97873,
+            pitch_spread_deg: 20.4786,
+            twig_radius_m: 0.00605189,
+            pipe_exponent: 2.04267,
+            buckling_safety: 1.77571,
+        }
+    }
+}
+
+impl ScotsPineHabit {
+    /// DSL keywords that select or tune this habit.
+    pub const KEYWORDS: [&'static str; 10] = [
+        "limbs",
+        "crown_base",
+        "limb_reach",
+        "reach_taper",
+        "reach_spread",
+        "limb_pitch_deg",
+        "pitch_spread_deg",
+        "twig_radius_m",
+        "pipe_exponent",
+        "buckling_safety",
+    ];
+
+    /// Set one keyword, clamped to a range the generator stays well formed in.
+    pub fn set(&mut self, key: &str, v: f32) -> Result<(), String> {
+        match key {
+            "limbs" => self.limbs = v.round().clamp(1.0, 200.0) as u32,
+            "crown_base" => self.crown_base = v.clamp(0.05, 0.95),
+            "limb_reach" => self.limb_reach = v.clamp(0.005, 0.6),
+            "reach_taper" => self.reach_taper = v.clamp(0.0, 4.0),
+            "reach_spread" => self.reach_spread = v.clamp(0.0, 2.0),
+            "limb_pitch_deg" => self.limb_pitch_deg = v.clamp(-60.0, 80.0),
+            "pitch_spread_deg" => self.pitch_spread_deg = v.clamp(0.0, 60.0),
+            "twig_radius_m" => self.twig_radius_m = v.clamp(0.001, 0.03),
+            "pipe_exponent" => self.pipe_exponent = v.clamp(1.5, 4.0),
+            "buckling_safety" => self.buckling_safety = v.clamp(0.5, 6.0),
+            _ => return Err(format!("unknown scots_pine habit keyword `{key}`")),
+        }
+        Ok(())
+    }
+}
 
 pub fn generate(params: &TreeParams) -> GeneratedFlora {
     let mut rng = DeterministicRng::new(params.seed ^ 0x5C07_591E_0001);
@@ -46,7 +130,17 @@ pub fn generate(params: &TreeParams) -> GeneratedFlora {
     }
 
     // Enforce pipe-model + McMahon elastic-similarity floor (Scots pine softwood: E=9.5 GPa, rho=780 kg/m³).
-    enforce_allometry_and_pipe_model(&mut segments, 2.5, 9.5e9, 780.0, 4.35);
+    match (&params.scots_pine_habit, &params.dual_view) {
+        (Some(h), None) => enforce_allometry_with_junction_margin(
+            &mut segments,
+            h.pipe_exponent,
+            9.5e9,
+            780.0,
+            h.buckling_safety,
+            1.0,
+        ),
+        _ => enforce_allometry_and_pipe_model(&mut segments, 2.5, 9.5e9, 780.0, 4.35),
+    }
 
     // Build FloraMesh: Primitive 0 = watertight bark tubes, Primitive 1 = horizontal needle pad cards.
     let mut mesh = FloraMesh::new();
@@ -205,9 +299,27 @@ fn generate_procedural_pine_skeleton(
     terminal_pads: &mut Vec<(u32, Vec3, Vec3, f32)>,
 ) {
 
+    let habit = params.scots_pine_habit;
     // 1. Crooked phototropic S-curve trunk grounded at z = 0.
-    let trunk_steps = 11usize;
-    let base_r = (0.075 + 0.255 * (target_h / 14.0).powf(1.25)).max(0.06);
+    // The measured habit spreads limbs along the stem, so it needs finer trunk segments to attach to.
+    let trunk_steps = match habit {
+        Some(_) => ((target_h / 0.35).round() as usize).clamp(11, 120),
+        None => 11usize,
+    };
+    // The measured habit starts the stem thin and lets the pipe model and buckling floor size it.
+    let base_r = match habit {
+        Some(h) => h.twig_radius_m * 2.0,
+        None => (0.075 + 0.255 * (target_h / 14.0).powf(1.25)).max(0.06),
+    };
+    // Root buttresses are built before radii are enforced; size them from the expected stem
+    // (the McMahon floor for the stem height) instead of the thin starting radius.
+    let root_r = match habit {
+        Some(h) => {
+            let denominator = 0.792 * (9.5e9 / (780.0 * 9.81));
+            (0.5 * ((h.buckling_safety * target_h).powi(3) / denominator).sqrt()).max(0.03)
+        }
+        None => base_r,
+    };
     let bend_az = rng.range_f32(0.0, TAU);
     let bend_dir = Vec3::new(bend_az.cos(), bend_az.sin(), 0.0);
     let side_dir = Vec3::new(-bend_az.sin(), bend_az.cos(), 0.0);
@@ -254,9 +366,9 @@ fn generate_procedural_pine_skeleton(
     for r_idx in 0..root_count {
         let az = (r_idx as f32 / root_count as f32) * TAU + rng.signed_f32() * 0.25;
         let dir_xy = Vec3::new(az.cos(), az.sin(), 0.0);
-        let root_start = Vec3::new(0.0, 0.0, (base_r * 1.15).min(0.45));
-        let root_len = base_r * rng.range_f32(2.6, 3.8);
-        let mid_pt = dir_xy * (root_len * 0.55) + Vec3::new(0.0, 0.0, base_r * 0.32);
+        let root_start = Vec3::new(0.0, 0.0, (root_r * 1.15).min(0.45));
+        let root_len = root_r * rng.range_f32(2.6, 3.8);
+        let mid_pt = dir_xy * (root_len * 0.55) + Vec3::new(0.0, 0.0, root_r * 0.32);
         let end_pt = dir_xy * root_len + Vec3::new(0.0, 0.0, 0.0);
 
         let id0 = segments.len() as u32;
@@ -266,8 +378,8 @@ fn generate_procedural_pine_skeleton(
             order: 1,
             start: root_start,
             end: mid_pt,
-            r_base: base_r * 0.42,
-            r_tip: base_r * 0.24,
+            r_base: root_r * 0.42,
+            r_tip: root_r * 0.24,
             is_petiole: false,
             foliage_mass_kg: 0.0,
         });
@@ -278,8 +390,8 @@ fn generate_procedural_pine_skeleton(
             order: 2,
             start: mid_pt,
             end: end_pt,
-            r_base: base_r * 0.24,
-            r_tip: base_r * 0.08,
+            r_base: root_r * 0.24,
+            r_tip: root_r * 0.08,
             is_petiole: false,
             foliage_mass_kg: 0.0,
         });
@@ -310,6 +422,29 @@ fn generate_procedural_pine_skeleton(
                     tier_specs.push((t_idx, horiz.normalize_or_zero(), reach, pitch));
                 }
             }
+        }
+    }
+
+    if let (true, Some(h)) = (tier_specs.is_empty(), habit) {
+        let golden = 2.399_963_2f32;
+        let base_phase = bend_az + 0.45;
+        let n = h.limbs.max(1) as usize;
+        for k in 0..n {
+            let u = ((k as f32 + rng.next_f32()) / n as f32).clamp(0.0, 1.0);
+            let hf = h.crown_base + (0.98 - h.crown_base) * u;
+            let t_idx = ((hf * trunk_steps as f32).round() as usize).clamp(1, trunk_steps - 1);
+            let az = base_phase + (k as f32) * golden + rng.signed_f32() * 0.28;
+            let dir = Vec3::new(az.cos(), az.sin(), 0.0);
+            let reach = (target_h
+                * h.limb_reach
+                * (1.0 - u).max(0.02).powf(h.reach_taper)
+                * (h.reach_spread * rng.normal_approx()).exp())
+            .clamp(0.08, target_h * 0.6);
+            let elev = (h.limb_pitch_deg + h.pitch_spread_deg * rng.normal_approx())
+                .clamp(-75.0, 80.0)
+                .to_radians();
+            // `pitch` is a slope: the loop below adds it to a unit horizontal direction.
+            tier_specs.push((t_idx, dir, reach, elev.tan()));
         }
     }
 
@@ -348,7 +483,12 @@ fn generate_procedural_pine_skeleton(
         let mut cur_dir = (dir_xy + Vec3::new(0.0, 0.0, pitch)).normalize_or_zero();
         let limb_steps = 4usize;
         let step_len = reach / limb_steps as f32;
-        let limb_r0 = (segments[parent_trunk_id as usize].r_tip * 0.58).max(0.045);
+        // The measured habit lets the pipe model size limbs from their twigs.
+        let limb_r0 = match habit {
+            Some(h) => h.twig_radius_m,
+            None => (segments[parent_trunk_id as usize].r_tip * 0.58).max(0.045),
+        };
+        let floor_scale = if habit.is_some() { 0.0 } else { 1.0 };
 
         let side_ortho = Vec3::new(-dir_xy.y, dir_xy.x, 0.0).normalize_or_zero();
 
@@ -366,8 +506,8 @@ fn generate_procedural_pine_skeleton(
             cur_dir = (cur_dir + side_ortho * lateral_crook + Vec3::new(0.0, 0.0, lift))
                 .normalize_or_zero();
             let next_pos = cur_pos + cur_dir * step_len;
-            let r0 = limb_r0 * (1.0 - 0.58 * frac).max(0.022);
-            let r1 = limb_r0 * (1.0 - 0.58 * ((s + 1) as f32 / limb_steps as f32)).max(0.016);
+            let r0 = (limb_r0 * (1.0 - 0.58 * frac)).max(0.022 * floor_scale);
+            let r1 = (limb_r0 * (1.0 - 0.58 * ((s + 1) as f32 / limb_steps as f32))).max(0.016 * floor_scale);
 
             let seg_id = segments.len() as u32;
             segments.push(BranchSegment {
@@ -384,16 +524,28 @@ fn generate_procedural_pine_skeleton(
 
             // Fork horizontal secondary boughs from mid/outer limb joints to form wide tiered pads
             if s >= 1 {
-                let sub_count = if s == limb_steps - 1 { 3 } else { 2 };
+                // The measured habit sets bough count by limb length, so the pipe model gives
+                // long limbs thicker bases; the hero keeps its fixed 2-3 boughs per joint.
+                let sub_count = match habit {
+                    Some(_) => {
+                        let per_step = step_len / 0.3 + rng.next_f32();
+                        (per_step.floor() as usize + usize::from(s == limb_steps - 1)).min(6)
+                    }
+                    None if s == limb_steps - 1 => 3,
+                    None => 2,
+                };
                 for b in 0..sub_count {
                     let spread = match sub_count {
                         2 => if b == 0 { -0.58 } else { 0.58 },
-                        _ => (b as f32 - 1.0) * 0.62,
+                        3 => (b as f32 - 1.0) * 0.62,
+                        1 => rng.signed_f32().signum() * 0.58,
+                        n => (b as f32 / (n - 1) as f32 - 0.5) * 1.6,
                     } + rng.signed_f32() * 0.16;
                     let horiz_dir = Vec3::new(cur_dir.x, cur_dir.y, 0.0).normalize_or_zero();
                     let sub_xy = (horiz_dir * spread.cos() + side_ortho * spread.sin()).normalize_or_zero();
                     let sub_dir = (sub_xy + Vec3::new(0.0, 0.0, rng.range_f32(0.14, 0.34))).normalize_or_zero();
-                    let sub_len = (step_len * rng.range_f32(0.75, 1.15)).clamp(0.45, 1.55);
+                    let min_sub = if habit.is_some() { 0.12 } else { 0.45 };
+                    let sub_len = (step_len * rng.range_f32(0.75, 1.15)).clamp(min_sub, 1.55);
                     let sub_end = next_pos + sub_dir * sub_len;
 
                     // Blueprint canopy lobe check if supplied
@@ -414,8 +566,8 @@ fn generate_procedural_pine_skeleton(
                         order: 2,
                         start: next_pos,
                         end: sub_end,
-                        r_base: (r1 * 0.68).max(0.015),
-                        r_tip: (r1 * 0.42).max(0.011),
+                        r_base: habit.map_or((r1 * 0.68).max(0.015), |h| h.twig_radius_m * 1.2),
+                        r_tip: habit.map_or((r1 * 0.42).max(0.011), |h| h.twig_radius_m),
                         is_petiole: false,
                         foliage_mass_kg: 0.45,
                     });
@@ -437,8 +589,8 @@ fn generate_procedural_pine_skeleton(
                             order: 3,
                             start: sub_end,
                             end: tw_end,
-                            r_base: 0.012,
-                            r_tip: 0.008,
+                            r_base: habit.map_or(0.012, |h| h.twig_radius_m),
+                            r_tip: habit.map_or(0.008, |h| h.twig_radius_m * 0.67),
                             is_petiole: false,
                             foliage_mass_kg: 0.85,
                         });
@@ -468,8 +620,8 @@ fn generate_procedural_pine_skeleton(
             order: 2,
             start: apex_pos,
             end: tip,
-            r_base: 0.022,
-            r_tip: 0.012,
+            r_base: habit.map_or(0.022, |h| h.twig_radius_m * 1.4),
+            r_tip: habit.map_or(0.012, |h| h.twig_radius_m),
             is_petiole: false,
             foliage_mass_kg: 1.1,
         });

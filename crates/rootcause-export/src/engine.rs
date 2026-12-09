@@ -1703,6 +1703,9 @@ fn evaluate_pipeline(
     if let Some(sl) = head.kw("snow_load").and_then(|v| v.as_f32()) {
         params.snow_load = sl.clamp(0.0, 1.0);
     }
+    if !annual {
+        params.scots_pine_habit = scots_pine_habit(head, species)?;
+    }
 
     if annual {
         for arg in &head.args {
@@ -3128,4 +3131,39 @@ fn evaluate_biome_world_pipeline(
         lod_ratios: vec![1.0],
         lint: Vec::new(),
     })
+}
+
+/// `form="stand"` or any habit keyword selects the measured stand-grown Scots pine habit;
+/// `form="hero"` (the default) keeps the hand-drawn silhouette.
+fn scots_pine_habit(
+    head: &rootcause_core::dsl::StageCall,
+    species: SpeciesPreset,
+) -> Result<Option<rootcause_flora::ScotsPineHabit>, String> {
+    use rootcause_flora::ScotsPineHabit;
+    let form = head.kw("form").and_then(|v| v.as_str());
+    let keys: Vec<&str> = ScotsPineHabit::KEYWORDS
+        .iter()
+        .copied()
+        .filter(|k| head.kw(k).is_some())
+        .collect();
+    if form.is_none() && keys.is_empty() {
+        return Ok(None);
+    }
+    if species != SpeciesPreset::ScotsPine {
+        return Err("`form` and habit keywords apply only to tree(\"scots_pine\", ...)".into());
+    }
+    let mut habit = match form {
+        None | Some("stand") => ScotsPineHabit::default(),
+        Some("hero") if keys.is_empty() => return Ok(None),
+        Some("hero") => return Err("habit keywords need form=\"stand\"".into()),
+        Some(other) => return Err(format!("unknown scots_pine form `{other}` (hero or stand)")),
+    };
+    for k in keys {
+        let v = head
+            .kw(k)
+            .and_then(|v| v.as_f32())
+            .ok_or_else(|| format!("`{k}` must be a number"))?;
+        habit.set(k, v)?;
+    }
+    Ok(Some(habit))
 }

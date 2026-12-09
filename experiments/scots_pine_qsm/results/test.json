@@ -1,0 +1,305 @@
+{
+ "min_branch_diam_m": 0.02,
+ "fork_parent_min_d_m": 0.1,
+ "habit": {
+  "limbs": 69.0,
+  "crown_base": 0.46245015167768255,
+  "limb_reach": 0.13594646941257094,
+  "reach_taper": 1.1675411647331022,
+  "reach_spread": 0.6258005517264874,
+  "limb_pitch_deg": 7.97873184820228,
+  "pitch_spread_deg": 20.478578752744216,
+  "twig_radius_m": 0.0060518936565436745,
+  "pipe_exponent": 2.0426673394229486,
+  "buckling_safety": 1.7757057168257204
+ },
+ "held_out_belgium": [
+  "belgium/PSYLA1",
+  "belgium/PSYLA10",
+  "belgium/PSYLA12",
+  "belgium/PSYLA3",
+  "belgium/PSYLA6",
+  "belgium/PSYLB1",
+  "belgium/PSYLB12",
+  "belgium/PSYLB3",
+  "belgium/PSYLB6",
+  "belgium/PSYLB9"
+ ],
+ "stand_vs_held_out_belgium": {
+  "rel_diam": {
+   "D": 0.0954,
+   "p": 0.1054,
+   "reject": false
+  },
+  "rel_len": {
+   "D": 0.3134,
+   "p": 0.0005,
+   "reject": true
+  },
+  "rel_height": {
+   "D": 0.1276,
+   "p": 0.0005,
+   "reject": true
+  },
+  "angle_deg": {
+   "D": 0.1574,
+   "p": 0.0005,
+   "reject": true
+  },
+  "slenderness": {
+   "D": 0.3,
+   "p": 0.3763,
+   "reject": false
+  },
+  "n_branches": {
+   "D": 0.4833,
+   "p": 0.0115,
+   "reject": true
+  },
+  "area_ratio": {
+   "D": 0.4446,
+   "p": 0.0005,
+   "reject": true
+  }
+ },
+ "stand_vs_loobos": {
+  "rel_len": {
+   "D": 0.3554,
+   "p": 0.0005,
+   "reject": true
+  },
+  "rel_height": {
+   "D": 0.1565,
+   "p": 0.0005,
+   "reject": true
+  },
+  "angle_deg": {
+   "D": 0.124,
+   "p": 0.002,
+   "reject": true
+  }
+ },
+ "hero_vs_held_out_belgium": {
+  "rel_diam": {
+   "D": 0.2857,
+   "p": 0.0005,
+   "reject": true
+  },
+  "rel_len": {
+   "D": 0.5438,
+   "p": 0.0005,
+   "reject": true
+  },
+  "rel_height": {
+   "D": 0.4731,
+   "p": 0.0005,
+   "reject": true
+  },
+  "angle_deg": {
+   "D": 0.1043,
+   "p": 0.1249,
+   "reject": false
+  },
+  "slenderness": {
+   "D": 1.0,
+   "p": 0.0005,
+   "reject": true
+  },
+  "n_branches": {
+   "D": 1.0,
+   "p": 0.0005,
+   "reject": true
+  },
+  "area_ratio": {
+   "D": 0.879,
+   "p": 0.0005,
+   "reject": true
+  }
+ },
+ "site_control_loobos_vs_belgium_fit": {
+  "rel_len": {
+   "D": 0.1111,
+   "p": 0.0255,
+   "reject": false
+  },
+  "rel_height": {
+   "D": 0.2288,
+   "p": 0.0005,
+   "reject": true
+  },
+  "angle_deg": {
+   "D": 0.1668,
+   "p": 0.05,
+   "reject": false
+  }
+ },
+ "describe": {
+  "held_out_belgium": {
+   "trees": 10,
+   "rel_diam": [
+    0.0778,
+    0.1187,
+    0.217
+   ],
+   "rel_len": [
+    0.0082,
+    0.0288,
+    0.1614
+   ],
+   "rel_height": [
+    0.422,
+    0.6886,
+    0.8426
+   ],
+   "angle_deg": [
+    46.1877,
+    68.988,
+    97.0544
+   ],
+   "slenderness": [
+    56.0716,
+    72.2608,
+    88.3722
+   ],
+   "n_branches": [
+    41.3,
+    53.0,
+    90.0
+   ],
+   "area_ratio": [
+    0.9258,
+    1.0484,
+    1.2994
+   ],
+   "leonardo_delta_forks_d_ge_20cm": 2.838
+  },
+  "stand_belgium": {
+   "trees": 60,
+   "rel_diam": [
+    0.0859,
+    0.1229,
+    0.191
+   ],
+   "rel_len": [
+    0.0197,
+    0.0652,
+    0.1947
+   ],
+   "rel_height": [
+    0.5096,
+    0.6846,
+    0.8745
+   ],
+   "angle_deg": [
+    49.5676,
+    76.4341,
+    102.89
+   ],
+   "slenderness": [
+    66.443,
+    74.5397,
+    79.4249
+   ],
+   "n_branches": [
+    52.9,
+    56.0,
+    60.0
+   ],
+   "area_ratio": [
+    1.0489,
+    1.0913,
+    1.1722
+   ],
+   "leonardo_delta_forks_d_ge_20cm": 4.574
+  },
+  "loobos": {
+   "trees": 9,
+   "rel_diam": [
+    0.1554,
+    0.1842,
+    0.3029
+   ],
+   "rel_len": [
+    0.0117,
+    0.0295,
+    0.1177
+   ],
+   "rel_height": [
+    0.4004,
+    0.6287,
+    0.847
+   ],
+   "angle_deg": [
+    47.5149,
+    84.5345,
+    117.2266
+   ],
+   "slenderness": [
+    44.3987,
+    50.9746,
+    55.9892
+   ],
+   "n_branches": [
+    23.8,
+    38.0,
+    47.4
+   ],
+   "area_ratio": [
+    0.9258,
+    1.062,
+    1.4381
+   ],
+   "leonardo_delta_forks_d_ge_20cm": 2.597
+  },
+  "stand_loobos": {
+   "trees": 60,
+   "rel_diam": [
+    0.0968,
+    0.1326,
+    0.1859
+   ],
+   "rel_len": [
+    0.0186,
+    0.0679,
+    0.1935
+   ],
+   "rel_height": [
+    0.503,
+    0.6701,
+    0.8536
+   ],
+   "angle_deg": [
+    50.7159,
+    78.18,
+    106.0648
+   ],
+   "slenderness": [
+    53.4125,
+    58.7448,
+    65.4836
+   ],
+   "n_branches": [
+    49.0,
+    53.5,
+    59.0
+   ],
+   "area_ratio": [
+    1.0622,
+    1.1102,
+    1.1818
+   ],
+   "leonardo_delta_forks_d_ge_20cm": 3.343
+  }
+ },
+ "verdict": "fail",
+ "rejected": [
+  "rel_len",
+  "rel_height",
+  "angle_deg",
+  "n_branches",
+  "area_ratio",
+  "loobos:rel_len",
+  "loobos:rel_height",
+  "loobos:angle_deg"
+ ]
+}
