@@ -631,6 +631,70 @@ fn eval_biome_base_height(
             let raw = (island_n * 0.74 + fine_n * 0.26 + pen).clamp(0.0, 1.25);
             raw * profile.relief_m
         }
+        WwfBiome::CoastalHeadland => {
+            // Sweeping dry-grass foreground headland with rolling coastal hills, craggy basalt
+            // sea cliffs plunging into a foaming rocky cove, and a misty ridged cape on the left horizon.
+            let smin = |a: f32, b: f32, k: f32| -> f32 {
+                let h = (0.5 + 0.5 * (b - a) / k).clamp(0.0, 1.0);
+                lerp(b, a, h) - k * h * (1.0 - h)
+            };
+            let seabed = 2.0 + fbm2(wx * 0.0020, wy * 0.0020, 2, s_biome ^ 0x5EA1) * 4.5;
+            let w1x = (fbm2(wx * 0.0022 + 3.1, wy * 0.0022 - 1.7, 3, s_biome ^ 0xC0A1) - 0.5) * 145.0;
+            let w1y = (fbm2(wx * 0.0022 - 5.2, wy * 0.0022 + 2.9, 3, s_biome ^ 0xC0A3) - 0.5) * 145.0;
+            let w2x = (fbm2(wx * 0.011 + 1.3, wy * 0.011 - 2.7, 2, s_biome ^ 0xC0A2) - 0.5) * 34.0;
+            let w2y = (fbm2(wx * 0.011 - 3.9, wy * 0.011 + 1.1, 2, s_biome ^ 0xC0A4) - 0.5) * 34.0;
+            let cx = wx + w1x + w2x;
+            let cy = wy + w1y + w2y;
+
+            // Smooth-unioned headland massif + forward rocky promontory (no hard ellipse seam).
+            let d_main = ((cx + 310.0) / 420.0).hypot((cy + 340.0) / 420.0);
+            let d_point = ((cx - 10.0) / 170.0).hypot((cy + 30.0) / 185.0);
+            let d_head = smin(d_main, d_point, 0.30);
+
+            let shoal = (1.0 - smoothstep(0.92, 1.42, d_head)) * 18.2;
+            let cliff_wall = 1.0 - smoothstep(0.84, 1.04, d_head);
+            let slope_roll = 1.0 - smoothstep(0.16, 0.96, d_head);
+            let head_h = if cliff_wall > 1e-4 || slope_roll > 1e-4 {
+                let hill_ridge = ridged_fbm(
+                    Vec3::new(wx * 0.0026, wy * 0.0026, 2.3),
+                    4,
+                    s_biome ^ 0x67A5,
+                );
+                let turf_undul = fbm2(wx * 0.0075, wy * 0.0075, 3, s_biome ^ 0x67A6);
+                let cliff_band = smoothstep(0.76, 0.95, d_head) * (1.0 - smoothstep(0.95, 1.12, d_head));
+                let crags = if cliff_band > 1e-3 {
+                    (ridged_fbm(Vec3::new(wx * 0.022, wy * 0.022, 7.1), 3, s_biome ^ 0xC4A6) - 0.30)
+                        .max(0.0)
+                        * cliff_band
+                        * 16.0
+                } else {
+                    0.0
+                };
+                cliff_wall * (19.0 + turf_undul * 10.0)
+                    + slope_roll * (16.0 + hill_ridge * 46.0)
+                    + crags
+            } else {
+                0.0
+            };
+
+            // Distant ridged coastal cape across the left horizon (~1.0–1.7 km away).
+            let d_cape = ((cx + 660.0) / 560.0).hypot((cy - 1060.0) / 290.0);
+            let cape_shoal = (1.0 - smoothstep(0.94, 1.28, d_cape)) * 16.0;
+            let cape_wall = 1.0 - smoothstep(0.76, 1.05, d_cape);
+            let cape_h = if cape_wall > 1e-4 {
+                let cape_ridge = ridged_fbm(
+                    Vec3::new(wx * 0.0024, wy * 0.0024, 4.7),
+                    4,
+                    s_biome ^ 0xCA9E,
+                );
+                let cape_roll = 1.0 - smoothstep(0.0, 0.94, d_cape);
+                cape_wall * 16.0 + cape_roll * (18.0 + cape_ridge * 64.0)
+            } else {
+                0.0
+            };
+
+            seabed + shoal.max(cape_shoal) + head_h.max(cape_h)
+        }
     }
 }
 
@@ -837,7 +901,7 @@ fn eval_aerial_canopy_relief(
             [0.18, 0.35, 0.12],
             [0.32, 0.48, 0.17],
         ),
-        WwfBiome::MontaneGrassland | WwfBiome::Tundra => {
+        WwfBiome::MontaneGrassland | WwfBiome::Tundra | WwfBiome::CoastalHeadland => {
             return (0.0, [0.0; 3], 0.0, [0.0, 0.0]);
         }
         WwfBiome::Mediterranean => (
@@ -1156,12 +1220,42 @@ fn eval_biome_surface_rgb_rough(
             }
             col = lerp3(col, [0.32, 0.34, 0.18], smoothstep(0.50, 0.80, n_cm12) * 0.40 * micro_fade);
         }
+        WwfBiome::CoastalHeadland => {
+            // Sun-cured golden-ochre coastal headland grass, wind-bent straw streaks, sheltered olive hollows
+            col = lerp3(col, [0.64, 0.52, 0.25], smoothstep(0.38, 0.74, n_med) * 0.52);
+            col = lerp3(col, [0.33, 0.35, 0.16], smoothstep(0.45, 0.78, n_cm40) * 0.46 * micro_fade);
+            col = lerp3(col, [0.70, 0.60, 0.32], smoothstep(0.54, 0.84, n_cm12) * 0.44 * micro_fade);
+            col = lerp3(col, [0.24, 0.20, 0.12], smoothstep(0.60, 0.88, 1.0 - n_cm04) * 0.38 * micro_fade);
+        }
         _ => {}
     }
 
     let slope_deg = slope_rad.to_degrees();
-    let rock_t = smoothstep(26.0, 46.0, slope_deg);
-    col = lerp3(col, profile.ground_rock_rgb, rock_t * 0.82);
+    let rock_t = if profile.biome == WwfBiome::CoastalHeadland {
+        smoothstep(21.0, 39.0, slope_deg)
+    } else {
+        smoothstep(26.0, 46.0, slope_deg)
+    };
+    let rock_col = if profile.biome == WwfBiome::CoastalHeadland {
+        // Striated dark basalt / slate cliff strata with weathered lichen/quartz veins
+        let strata = fbm2(wx * 0.06, wz * 0.22, 3, seed ^ 0x57AA);
+        lerp3(profile.ground_rock_rgb, [0.31, 0.30, 0.27], smoothstep(0.42, 0.78, strata) * 0.65)
+    } else {
+        profile.ground_rock_rgb
+    };
+    col = lerp3(col, rock_col, rock_t * 0.88);
+
+    // Coastal wet splash zone (darkened wet rock & low specular roughness 0..4 m above sea level)
+    let splash_wet = if profile.biome == WwfBiome::CoastalHeadland {
+        water_z
+            .map(|wl| 1.0 - smoothstep(0.0, 4.0, (wz - wl).max(0.0)))
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    if splash_wet > 0.01 {
+        col = lerp3(col, [0.11, 0.12, 0.12], splash_wet * 0.68);
+    }
 
     // Rich crisp multi-scale micro-soil / grass / turf relief
     let grain = (n_micro - 0.5) * 0.14
@@ -1199,7 +1293,11 @@ fn eval_biome_surface_rgb_rough(
     for c in 0..3 {
         col[c] *= wet_dark;
     }
-    let rough = lerp(0.86, 0.35, snow_amt * 0.35 + weather.wetness * 0.55);
+    let rough = lerp(
+        0.86,
+        0.30,
+        (snow_amt * 0.35 + weather.wetness * 0.55 + splash_wet * 0.92).clamp(0.0, 1.0),
+    );
     let turf_fade = 1.0 - smoothstep(8.0, 62.0, dist_m);
     let mn = [
         ((n_micro - 0.5) * 0.22 + (n_cm12 - 0.5) * 0.34 + (n_cm04 - 0.5) * 0.26) * turf_fade * (1.0 - snow_amt * 0.85),
@@ -1435,6 +1533,16 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         weather.ambient_strength = 0.54;
         weather.cloud_cover = 0.74;
         weather.cloud_ceiling = 0.28;
+    }
+    if params.biome == WwfBiome::CoastalHeadland && params.weather_preset == WeatherPreset::Fair {
+        // Coastal dry-grass headland overlook: low sun over open ocean, layered fair clouds, brisk sea breeze.
+        weather.sun_elev_deg = 16.0;
+        weather.sun_az_deg = 70.0;
+        weather.cloud_cover = 0.20;
+        weather.mid_cloud_cover = 0.28;
+        weather.high_cloud_cover = 0.55;
+        weather.haze = 0.65;
+        weather.wind_mps = 6.8;
     }
     if let Some(w) = params.wind_mps_override {
         weather.wind_mps = w.clamp(0.5, 25.0);
@@ -1931,8 +2039,11 @@ fn sample_infinite_height(
         let sy = wy.clamp(hf.origin_xy[1] + 0.5, hf.origin_xy[1] + wh - 0.5);
         return hf.sample_bilinear(sx, sy);
     }
-    // For Desert ergs, sample exact continuous two-scale `DirectedDesertErg` everywhere so crests stay razor-sharp!
-    if profile.biome == WwfBiome::Desert && desert_erg.is_some() && !highway.enabled {
+    // For Desert ergs and CoastalHeadland cliffs, sample exact analytical height everywhere so
+    // dune crests, sea-cliff edges, and shoreline bathymetry stay crisp at sub-meter scale.
+    if (profile.biome == WwfBiome::Desert && desert_erg.is_some() && !highway.enabled)
+        || (profile.biome == WwfBiome::CoastalHeadland && !highway.enabled)
+    {
         return eval_biome_base_height(profile, desert_erg, wx, wy, seed);
     }
     let [ww, wh] = hf.world_size_m();
@@ -2192,6 +2303,138 @@ fn cloud_ground_shadow(lighting: &SurfaceLighting, wx: f32, wy: f32) -> f32 {
     lighting.cloud_shadow(wx, wy)
 }
 
+/// Evaluated open-ocean wave state at a water-surface point `(wx, wy)`.
+struct OceanWaveSample {
+    /// Analytical wave surface displacement in meters (`> 0` on crests).
+    height_m: f32,
+    /// Distance-filtered wave + capillary surface normal (Z-up, unit length).
+    normal: Vec3,
+    /// Open-water wind whitecap + shoreline surf foam coverage in `[0, 1]`.
+    foam: f32,
+}
+
+/// 6-band directional Gerstner/trochoidal open-ocean wave spectrum with deep-water dispersion
+/// (`ω = sqrt(g·k)`), distance anti-aliasing, wind-driven whitecaps, and animated shoreline surf.
+#[inline]
+#[must_use]
+fn eval_ocean_surface(
+    wx: f32,
+    wy: f32,
+    dist_m: f32,
+    depth_m: f32,
+    weather: &WorldWeather,
+    seed: u64,
+) -> OceanWaveSample {
+    const G: f32 = 9.81;
+    // (wavelength_m, rel_angle_rad, base_steepness, phase_offset)
+    // Broad directional spreading + non-harmonic ratios prevent uniform corduroy stripes.
+    const BANDS: [(f32, f32, f32, f32); 6] = [
+        (61.0, -0.12, 0.092, 0.4),
+        (34.7, 0.48, 0.088, 1.9),
+        (19.3, -0.62, 0.084, 3.7),
+        (10.9, 0.86, 0.076, 5.1),
+        (5.8, -0.98, 0.064, 2.6),
+        (3.1, 0.24, 0.052, 4.3),
+    ];
+
+    let wind_rad = weather.wind_az_deg.to_radians();
+    let wind_dir = Vec2::new(wind_rad.cos(), wind_rad.sin());
+    let wind_scale = (weather.wind_mps / 6.8).clamp(0.45, 2.1);
+    let t = weather.time_s;
+
+    // Spatial wave-group envelope & gentle domain warp break up periodic swell trains into
+    // organic wind-sea sets across the open ocean.
+    let group_env = 0.58 + 0.68 * fbm2(wx * 0.0055 - wind_dir.x * t * 0.04, wy * 0.0055 - wind_dir.y * t * 0.04, 2, seed ^ 0x0CEA_0010);
+    let phase_warp = (fbm2(wx * 0.009, wy * 0.009, 2, seed ^ 0x0CEA_0011) - 0.5) * 2.4;
+
+    // Near-shore wave shoaling steepens waves over 0.6..8 m depth, tapering cleanly at the wet edge.
+    let shoal_fade = smoothstep(0.18, 1.1, depth_m);
+    let shoal_steep = 1.0 + 0.35 * (1.0 - smoothstep(0.8, 8.5, depth_m)) * shoal_fade;
+
+    let mut h_sum = 0.0f32;
+    let mut dh_dx = 0.0f32;
+    let mut dh_dy = 0.0f32;
+    let mut crest_j = 0.0f32;
+
+    for &(lambda, ang_off, steep0, ph0) in &BANDS {
+        // Distance anti-aliasing: smoothly fade sub-pixel waves into GGX micro-roughness.
+        let dist_aa = 1.0 / (1.0 + dist_m / (lambda * 20.0));
+        if dist_aa < 0.015 {
+            continue;
+        }
+        let k = std::f32::consts::TAU / lambda;
+        let omega = (G * k).sqrt();
+        let ang = wind_rad + ang_off;
+        let dx = ang.cos();
+        let dy = ang.sin();
+        let phase = k * (wx * dx + wy * dy) - omega * t + ph0 + phase_warp;
+        let s = phase.sin();
+        let c = phase.cos();
+
+        let ak = (steep0 * wind_scale * group_env * shoal_steep * dist_aa * shoal_fade).min(0.28);
+        let amp = ak / k;
+        // Trochoidal sharpening: slightly sharper crests and flatter troughs.
+        let sharp = 0.5 * (1.0 + s);
+        h_sum += amp * (s + 0.22 * (sharp * sharp - 0.375));
+        let slope = ak * (c + 0.22 * sharp * c);
+        dh_dx += slope * dx;
+        dh_dy += slope * dy;
+        crest_j += ak * sharp.powi(2);
+    }
+
+    // Animated capillary ripples (distance-filtered) for crisp foreground sparkle.
+    let cap_aa = 1.0 / (1.0 + dist_m * 0.0040);
+    if cap_aa > 0.02 {
+        let adv_x = wx - wind_dir.x * t * 1.4;
+        let adv_y = wy - wind_dir.y * t * 1.4;
+        let c1 = fbm2(adv_x * 0.45, adv_y * 0.65, 2, seed ^ 0x0CEA_0101) - 0.5;
+        let c2 = fbm2(adv_x * 1.45 + 4.3, adv_y * 1.95 - 2.1, 2, seed ^ 0x0CEA_0102) - 0.5;
+        let cap_amp = (0.045 + 0.095 * weather.water_roughness()) * cap_aa * shoal_fade;
+        dh_dx += (c1 * 1.6 + c2 * 0.9) * cap_amp;
+        dh_dy += (c1 * 1.2 - c2 * 1.3) * cap_amp;
+    }
+
+    let normal = Vec3::new(-dh_dx, -dh_dy, 1.0).normalize();
+
+    // Open-water wind whitecaps on steep breaking crests + lacy foam breakup.
+    let wind_cap = smoothstep(3.0, 10.5, weather.wind_mps);
+    let mut foam = 0.0f32;
+    if wind_cap > 0.01 && crest_j > 0.06 && dist_m < 4200.0 {
+        let adv_x = wx - wind_dir.x * t * 0.85;
+        let adv_y = wy - wind_dir.y * t * 0.85;
+        let lacy = fbm2(adv_x * 0.19, adv_y * 0.19, 3, seed ^ 0xF0A1);
+        let streak = fbm2(adv_x * 0.55, adv_y * 0.55, 2, seed ^ 0xF0A2);
+        let cap_fade = 1.0 - smoothstep(1400.0, 4200.0, dist_m);
+        let crest_t = smoothstep(0.11, 0.28, crest_j + (lacy - 0.5) * 0.16);
+        foam = foam.max(crest_t * smoothstep(0.32, 0.68, lacy * 0.62 + streak * 0.38) * wind_cap * cap_fade * 0.86);
+    }
+
+    // Shoreline surf & rolling shoreward breaker bands around sea cliffs & rocky coves.
+    if depth_m < 8.5 && dist_m < 3400.0 {
+        let surf_n1 = fbm2(wx * 0.075, wy * 0.075, 3, seed ^ 0x50AF_01);
+        let surf_n2 = fbm2(wx * 0.30 + 3.7, wy * 0.30 - 2.1, 2, seed ^ 0x50AF_02);
+        let surf_fade = 1.0 - smoothstep(1400.0, 3400.0, dist_m);
+
+        // Inner rocky wash hugging the wet cliff edge.
+        let edge_depth = depth_m + (surf_n1 - 0.5) * 1.4;
+        let edge_wash = (1.0 - smoothstep(0.20, 2.2, edge_depth)) * smoothstep(0.20, 0.64, surf_n2 + 0.28);
+
+        // Rolling shoreward surf lines over shallow shelf (depth 0.5..7.5 m).
+        let wave_phase = depth_m * 1.45 + t * 1.40 + surf_n1 * 4.5;
+        let breaker_band = (0.5 + 0.5 * wave_phase.sin()).powi(4);
+        let shelf_env = smoothstep(0.25, 1.3, depth_m) * (1.0 - smoothstep(3.5, 8.0, depth_m));
+        let lace_web = smoothstep(0.26, 0.68, surf_n1 * 0.52 + surf_n2 * 0.48);
+        let surf = (edge_wash * 0.94).max(breaker_band * shelf_env * lace_web * 0.92) * surf_fade;
+        foam = foam.max(surf);
+    }
+
+    OceanWaveSample {
+        height_m: h_sum,
+        normal,
+        foam: foam.clamp(0.0, 1.0),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_terrain_and_water_pass(
     profile: &BiomeProfile,
@@ -2249,8 +2492,20 @@ fn render_terrain_and_water_pass(
                 seed,
                 is_fjord_mode,
             );
+            let is_ocean = profile.biome == WwfBiome::CoastalHeadland && !is_fjord_mode;
             let t_hit_water = water_z.and_then(|wl| {
-                if rd.z < -1e-4 && cam.pos.z > wl {
+                if is_ocean {
+                    if rd.z < -1e-5 && cam.pos.z > wl {
+                        let tw = ((wl - cam.pos.z) / rd.z).min(80_000.0);
+                        if tw > 0.6 {
+                            Some(tw)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else if rd.z < -1e-4 && cam.pos.z > wl {
                     let tw = (wl - cam.pos.z) / rd.z;
                     if tw > 0.6 && tw < cam.max_dist {
                         Some(tw)
@@ -2272,24 +2527,34 @@ fn render_terrain_and_water_pass(
                 let tw = t_hit_water.unwrap();
                 let wl = water_z.unwrap();
                 let wp = cam.pos + rd * tw;
-                let bed_z = sample_infinite_height(
-                    profile,
-                    desert_erg,
-                    highway,
-                    hf,
-                    water_z,
-                    wp.x,
-                    wp.y,
-                    seed,
-                    is_fjord_mode,
-                );
-                let depth_m = (wl - bed_z).max(0.0);
+                let depth_m = if is_ocean && tw > 2600.0 {
+                    45.0
+                } else {
+                    let bed_z = sample_infinite_height(
+                        profile,
+                        desert_erg,
+                        highway,
+                        hf,
+                        water_z,
+                        wp.x,
+                        wp.y,
+                        seed,
+                        is_fjord_mode,
+                    );
+                    (wl - bed_z).max(0.0)
+                };
 
                 let w_rough = weather.water_roughness();
-                let wave_amp = (0.013 + w_rough * 0.13) * (1.0 / (1.0 + tw * 0.0020));
-                let wn1 = fbm2(wp.x * 0.38, wp.y * 0.72, 3, seed ^ 0x7A7E) - 0.5;
-                let wn2 = fbm2(wp.x * 1.35, wp.y * 2.40, 2, seed ^ 0x7A7F) - 0.5;
-                let wn = Vec3::new(wn1 * wave_amp * 2.0, wn2 * wave_amp * 2.4, 1.0).normalize();
+                let (wn, ocean_h, ocean_foam) = if is_ocean {
+                    let ow = eval_ocean_surface(wp.x, wp.y, tw, depth_m, weather, seed);
+                    (ow.normal, ow.height_m, ow.foam)
+                } else {
+                    let wave_amp = (0.013 + w_rough * 0.13) * (1.0 / (1.0 + tw * 0.0020));
+                    let wn1 = fbm2(wp.x * 0.38, wp.y * 0.72, 3, seed ^ 0x7A7E) - 0.5;
+                    let wn2 = fbm2(wp.x * 1.35, wp.y * 2.40, 2, seed ^ 0x7A7F) - 0.5;
+                    let n = Vec3::new(wn1 * wave_amp * 2.0, wn2 * wave_amp * 2.4, 1.0).normalize();
+                    (n, 0.0, 0.0)
+                };
 
                 // Physically based water in linear light: Schlick Fresnel (F0 = 0.02) over the HDR
                 // sky, a GGX sun-glitter lobe with Cox–Munk wind slopes, and upwelling body colour.
@@ -2305,6 +2570,7 @@ fn render_terrain_and_water_pass(
                 let c_sh = cloud_ground_shadow(lighting, wp.x, wp.y);
 
                 if is_fjord_mode
+                    || (is_ocean && tw < 1400.0)
                     || matches!(
                         profile.biome,
                         WwfBiome::BorealTaiga
@@ -2315,6 +2581,8 @@ fn render_terrain_and_water_pass(
                 {
                     let refl_max = if is_fjord_mode {
                         cam.max_dist * 0.92
+                    } else if is_ocean {
+                        520.0
                     } else {
                         (cam.max_dist * 0.35).min(420.0)
                     };
@@ -2346,12 +2614,15 @@ fn render_terrain_and_water_pass(
                             is_fjord_mode,
                         );
                         // Mean albedo of what the ray hits: the fjord headlands' canopy, or the biome's
-                        // shore vegetation.
+                        // shore vegetation / sea cliffs.
                         let base_m = match profile.biome {
                             _ if is_fjord_mode => [0.27, 0.42, 0.14],
                             WwfBiome::Tundra => [0.76, 0.80, 0.84],
                             WwfBiome::Mangroves => [0.16, 0.34, 0.11],
                             WwfBiome::FloodedGrassland => [0.22, 0.34, 0.14],
+                            WwfBiome::CoastalHeadland => {
+                                if rn.z < 0.82 { [0.21, 0.21, 0.20] } else { [0.50, 0.43, 0.23] }
+                            }
                             _ => [0.18, 0.30, 0.14],
                         };
                         let ndl = rn.dot(sun).max(0.0) * cloud_ground_shadow(lighting, rp.x, rp.y);
@@ -2363,7 +2634,13 @@ fn render_terrain_and_water_pass(
                     }
                 }
 
-                let absorb = if profile.biome == WwfBiome::Mangroves { 0.90 } else { 0.45 };
+                let absorb = if profile.biome == WwfBiome::Mangroves {
+                    0.90
+                } else if is_ocean {
+                    0.28
+                } else {
+                    0.45
+                };
                 let depth_t = 1.0 - (-depth_m * absorb).exp();
                 let mut body_rgb = lerp3(profile.water_shallow_rgb, profile.water_deep_rgb, depth_t);
                 if is_fjord_mode {
@@ -2373,6 +2650,8 @@ fn render_terrain_and_water_pass(
                 }
                 let shoal_glow = if profile.biome == WwfBiome::Mangroves {
                     (1.0 - smoothstep(0.05, 1.55, depth_m)) * 0.65
+                } else if is_ocean {
+                    (1.0 - smoothstep(0.2, 4.5, depth_m)) * 0.22
                 } else {
                     0.0
                 };
@@ -2383,7 +2662,16 @@ fn render_terrain_and_water_pass(
                 ]);
                 // Light refracted into the water: sun and sky, less what the surface reflects.
                 let e_in = lighting.sun_irradiance * (sun.z.max(0.0) * c_sh) + lighting.sky_irradiance(Vec3::Z);
-                let body_lin = body_alb * (e_in * ((1.0 - 0.06) / PI));
+                let mut body_lin = body_alb * (e_in * ((1.0 - 0.06) / PI));
+
+                // Subsurface turquoise scatter through backlit/sunlit open-ocean wave crests.
+                if is_ocean && ocean_h > 0.04 && tw < 2600.0 {
+                    let crest_t = smoothstep(0.04, 0.48, ocean_h);
+                    let backlit = (rd.dot(sun).max(0.0).powi(3) * 0.85 + 0.22) * sun.z.max(0.0);
+                    let sss_fade = 1.0 / (1.0 + tw * 0.0022);
+                    body_lin += Vec3::new(0.025, 0.24, 0.22)
+                        * (lighting.sun_irradiance * (crest_t * backlit * c_sh * sss_fade * 0.48 / PI));
+                }
 
                 // Sun glitter: GGX with the Cox–Munk slope variance σ² = 0.003 + 0.00512 U.
                 let sigma2 = 0.003 + 0.00512 * weather.wind_mps.max(0.0);
@@ -2400,10 +2688,21 @@ fn render_terrain_and_water_pass(
                 } else {
                     Vec3::ZERO
                 };
-                let water_lin = body_lin * (1.0 - fresnel) + refl_lin * fresnel + spec;
+                let mut water_lin = body_lin * (1.0 - fresnel) + refl_lin * fresnel + spec;
+
+                // Physically shaded sea foam (whitecaps + shoreline surf): diffuse under sun & sky
+                // so foam reads crisp white in daylight and rose-amber under twilight skies.
+                if ocean_foam > 0.005 {
+                    let foam_nrm = (wn * 0.35 + Vec3::Z * 0.65).normalize();
+                    let foam_ndl = foam_nrm.dot(sun).max(0.0) * c_sh;
+                    let foam_alb = albedo_to_linear([0.84, 0.87, 0.89]);
+                    let foam_lin = lighting.lambert(foam_alb, foam_nrm, foam_ndl, 1.0);
+                    water_lin = water_lin.lerp(foam_lin, ocean_foam);
+                }
+
                 c_row[px] = aerial.apply(water_lin, cam.pos, rd, tw, wl, &sky, lighting).to_array();
                 // Convert ray distance `tw` to forward camera-space depth `z` so 3D triangle rasterizer Z-tests cleanly!
-                d_row[px] = (wp - cam.pos).dot(cam.forward);
+                d_row[px] = (wp - cam.pos).dot(cam.forward).min(cam.max_dist);
             } else if let Some((tt, hp)) = t_hit_ter {
                 let eps = (1.2 + tt * 0.0035).clamp(1.2, 7.5);
                 let mut nrm = sample_infinite_normal(
@@ -2610,7 +2909,7 @@ fn render_terrain_and_water_pass(
                 let final_lin = aerial_ter.apply(lin, cam.pos, rd, tt, stats.min_z_m, &sky, lighting);
                 c_row[px] = final_lin.to_array();
                 d_row[px] = (hp - cam.pos).dot(cam.forward);
-            } else if rd.z < 0.0 && !is_fjord_mode {
+            } else if rd.z < 0.0 && !is_fjord_mode && !is_ocean {
                 // Beyond the modelled terrain: continue it as a plane of the biome's ground at its
                 // lowest height, under the same cloud shadows and physical aerial perspective, so
                 // the world edge dissolves seamlessly into the sky.
@@ -3197,6 +3496,35 @@ fn biome_street_and_air_cameras(world: &GeneratedBiomeWorld) -> (RenderCam, Rend
                 RenderCam::look_at(Vec3::new(sx, sy, sz), Vec3::new(sx, ty, tz), 50.0, false, 2600.0)
             }
         },
+        WwfBiome::CoastalHeadland => {
+            // Walk outward from the grassy headland toward the sea cliff to locate the exact
+            // cliff rim for any seed, then stand on the sloping bluff ~36 m back overlooking the
+            // jagged sea cliffs, foaming cove, distant cape, open ocean, and ~52% physical sky.
+            let start = Vec2::new(-80.0, -140.0);
+            let dir = Vec2::new(0.60, 0.80).normalize();
+            let mut edge_d = 120.0f32;
+            for step in 0..80 {
+                let d = step as f32 * 4.0;
+                let p = start + dir * d;
+                if sample_h(p.x, p.y) < wl + 15.0 {
+                    edge_d = d;
+                    break;
+                }
+            }
+            let cam_xy = start + dir * (edge_d - 38.0).max(0.0);
+            let sz = sample_h(cam_xy.x, cam_xy.y).max(wl + 18.0) + 2.5;
+            // Look slightly east of north across the cliff edge, surf cove, distant cape, and open sea.
+            let look_dir = Vec2::new(0.28, 0.96).normalize();
+            let tgt_xy = cam_xy + look_dir * 380.0;
+            let tz = sz - 5.5;
+            RenderCam::look_at(
+                Vec3::new(cam_xy.x, cam_xy.y, sz),
+                Vec3::new(tgt_xy.x, tgt_xy.y, tz),
+                52.0,
+                false,
+                2600.0,
+            )
+        }
         _ => {
             let sx = if world.highway.enabled {
                 world.highway.centerline_x(-ws * 0.16) + 34.0
@@ -3224,13 +3552,27 @@ fn biome_street_and_air_cameras(world: &GeneratedBiomeWorld) -> (RenderCam, Rend
         // Reference Image 2: pitch aerial view gently upward so dramatic stratocumulus ceiling fills top 38%!
         air_tgt_z = air_z - 92.0;
     }
-    let air_cam = RenderCam::look_at(
-        Vec3::new(air_sx, air_sy, air_z),
-        Vec3::new(0.0, ws * 0.24, air_tgt_z),
-        48.0,
-        true,
-        2800.0,
-    );
+    let air_cam = if world.profile.biome == WwfBiome::CoastalHeadland {
+        // Elevated coastal flight path looking back along the cliffs, surf line, bay, and open sea.
+        let ax = 240.0;
+        let ay = -340.0;
+        let az = wl + 145.0;
+        RenderCam::look_at(
+            Vec3::new(ax, ay, az),
+            Vec3::new(-95.0, 140.0, wl + 18.0),
+            50.0,
+            true,
+            3200.0,
+        )
+    } else {
+        RenderCam::look_at(
+            Vec3::new(air_sx, air_sy, air_z),
+            Vec3::new(0.0, ws * 0.24, air_tgt_z),
+            48.0,
+            true,
+            2800.0,
+        )
+    };
 
     (street_cam, air_cam)
 }
@@ -3463,9 +3805,13 @@ fn build_biome_3d_prototypes(world: &GeneratedBiomeWorld) -> (BTreeMap<String, M
         );
     }
 
-    // Real 3D rock prototype for rocky/arid/alpine/tundra biomes (`directed-desert` rocks + tundra stones!)
+    // Real 3D rock prototype for rocky/arid/alpine/tundra/coastal biomes (`directed-desert` rocks + sea-cliff boulders!)
     let rock_proto = match world.profile.biome {
-        WwfBiome::Tundra | WwfBiome::MontaneGrassland | WwfBiome::Mediterranean | WwfBiome::Desert => {
+        WwfBiome::Tundra
+        | WwfBiome::MontaneGrassland
+        | WwfBiome::Mediterranean
+        | WwfBiome::Desert
+        | WwfBiome::CoastalHeadland => {
             if world.profile.biome == WwfBiome::Desert
                 && matches!(
                     world.profile.desert_sub,
@@ -3719,7 +4065,7 @@ fn build_smart_imposter_species(
 ) -> Vec<SmartImposterSpecies> {
     if matches!(
         world.profile.biome,
-        WwfBiome::MontaneGrassland | WwfBiome::Tundra
+        WwfBiome::MontaneGrassland | WwfBiome::Tundra | WwfBiome::CoastalHeadland
     ) || (world.profile.biome == WwfBiome::Desert
         && world.profile.desert_sub == DesertSubBiome::SaharaDunes)
     {
@@ -4723,6 +5069,7 @@ fn render_biome_single_view(
             WwfBiome::TemperateConifer => 95, // open sunlit meadow foreground + forest edge & blue sky/ridge (Ref 05!)
             WwfBiome::Savanna => 210, // lush dry savanna grass + compact bushes + horizon acacias (Ref 07!)
             WwfBiome::FloodedGrassland => 115, // grassy bank + open olive wetland + compact distant trees (Ref 09!)
+            WwfBiome::CoastalHeadland => 170, // windswept dry coastal grass tufts & low headland scrub
             _ => 85,
         };
 
@@ -4745,7 +5092,10 @@ fn render_biome_single_view(
                 35.0
             } else if matches!(
                 world.profile.biome,
-                WwfBiome::TemperateGrassland | WwfBiome::Savanna | WwfBiome::MontaneGrassland
+                WwfBiome::TemperateGrassland
+                    | WwfBiome::Savanna
+                    | WwfBiome::MontaneGrassland
+                    | WwfBiome::CoastalHeadland
             ) {
                 2.6
             } else if world.profile.biome == WwfBiome::Desert && i >= 12 {
@@ -4808,11 +5158,30 @@ fn render_biome_single_view(
                         WwfBiome::Mangroves | WwfBiome::FloodedGrassland
                     ) {
                         -0.12
+                    } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                        5.5
                     } else {
                         0.35
                     }
             {
                 continue;
+            }
+            if world.profile.biome == WwfBiome::CoastalHeadland {
+                let n_chk = sample_infinite_normal(
+                    &world.profile,
+                    world.desert_erg.as_ref(),
+                    &world.highway,
+                    &world.heightfield,
+                    world.water_z_m,
+                    p_xy.x,
+                    p_xy.y,
+                    2.5,
+                    world.seed,
+                    false,
+                );
+                if n_chk.z < 0.87 {
+                    continue; // keep grass/scrub off steep exposed basalt sea cliffs
+                }
             }
 
             let rule_opt = match world.profile.biome {
@@ -4914,6 +5283,13 @@ fn render_biome_single_view(
                         pick_stratum("canopy", i)
                     }
                 }
+                WwfBiome::CoastalHeadland => {
+                    if i % 14 == 0 && fwd_d > 10.0 {
+                        pick_stratum("shrub", i)
+                    } else {
+                        pick_stratum("ground", i)
+                    }
+                }
                 _ => Some(&world.profile.species[i % world.profile.species.len()]),
             };
             let Some(rule) = rule_opt else {
@@ -4965,6 +5341,14 @@ fn render_biome_single_view(
                 extra_tint = [0.68, 0.80, 0.60];
             } else if world.profile.biome == WwfBiome::Mangroves {
                 extra_tint = [1.08, 1.24, 0.94];
+            } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                if rule.stratum == "shrub" {
+                    h = rng.range_f32(0.42, 0.82);
+                    extra_tint = [0.76, 0.78, 0.54];
+                } else {
+                    h = rng.range_f32(0.24, 0.58);
+                    extra_tint = [1.38, 1.15, 0.62];
+                }
             }
             let v = rng.range_f32(-0.08, 0.08);
             draws.push(Inst3D {
@@ -4995,14 +5379,25 @@ fn render_biome_single_view(
                     continue;
                 }
                 let z = sample_h(p_xy.x, p_xy.y);
+                if world.profile.biome == WwfBiome::CoastalHeadland && z < wl + 4.5 {
+                    continue;
+                }
                 let sc = if is_tundra {
                     rng.range_f32(0.11, 0.26)
                 } else {
                     rng.range_f32(0.22, 0.58)
                 };
-                let sink = if is_tundra { 0.42 * sc } else { 0.20 * sc };
+                let sink = if is_tundra {
+                    0.42 * sc
+                } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                    0.36 * sc
+                } else {
+                    0.20 * sc
+                };
                 let r_tint = if is_tundra {
                     [1.15, 1.18, 1.22]
+                } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                    [0.56, 0.56, 0.55]
                 } else {
                     [1.0, 1.0, 1.0]
                 };
@@ -5557,5 +5952,42 @@ mod tests {
             &profile, None, &highway, &weather, &bowl_hf, None, Vec3::new(0.0, 0.0, 1.0), low_sun, false, 0.5, 1, true,
         );
         assert!(sh_umbra < 0.02, "steep bowl wall blocking low sun should cast full umbra: {sh_umbra}");
+    }
+
+    #[test]
+    fn coastal_headland_biome_renders_open_ocean_waves_and_animates() {
+        assert_eq!(WwfBiome::parse("15_coastal_headland"), Some(WwfBiome::CoastalHeadland));
+        assert_eq!(WwfBiome::parse("headland"), Some(WwfBiome::CoastalHeadland));
+
+        let mut w0 = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        w0.wind_mps = 8.5;
+        w0.time_s = 0.0;
+        let mut w1 = w0.clone();
+        w1.time_s = 12.0;
+
+        // Wave spectrum moves over time, produces unit normals, and generates surf foam in shallows.
+        let s0 = eval_ocean_surface(120.0, 220.0, 180.0, 22.0, &w0, 42);
+        let s1 = eval_ocean_surface(120.0, 220.0, 180.0, 22.0, &w1, 42);
+        assert!((s0.normal.length() - 1.0).abs() < 1e-4);
+        assert!(
+            (s0.height_m - s1.height_m).abs() > 0.01 || (s0.normal - s1.normal).length() > 0.01,
+            "ocean wave spectrum must animate with time_s"
+        );
+        let surf = eval_ocean_surface(42.0, 10.0, 120.0, 0.5, &w0, 42);
+        assert!(surf.foam > 0.1, "shallow shoreline must generate surf foam, got {}", surf.foam);
+
+        // Full biome world builds cleanly with water_z and renders a valid street+air PNG.
+        let params = BiomeWorldParams {
+            biome: WwfBiome::CoastalHeadland,
+            weather_preset: WeatherPreset::Fair,
+            grid_size: 65,
+            tex_res: 128,
+            seed: 42,
+            ..Default::default()
+        };
+        let world = build_composed_biome_world("headland_test", &params);
+        assert!(world.water_z_m.is_some(), "CoastalHeadland must have ocean water_z_m");
+        let png = render_biome_street_air_png(&world, 128, 72);
+        assert!(png.len() > 2000 && &png[0..4] == b"\x89PNG");
     }
 }

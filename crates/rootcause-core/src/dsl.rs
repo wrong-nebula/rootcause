@@ -28,7 +28,7 @@ Constructors:
   water_network(terrain=\"alpine\", river_thresh=0.035, lake_height_m=6.0, waterfall_deg=24.0)
   road_network(terrain=\"alpine\", water=\"water\", style=\"gravel\"|\"dirt_trail\"|\"cobble\"|\"asphalt\", width_m=4.5, max_grade_deg=12.0, carve=true)
   neural_clouds(coverage=0.55, sun_elev=26.0, sun_az=130.0)
-  biome_world(biome=\"01_tropical_moist\"..\"14_mangroves\", desert_sub=\"scrub\"|\"gypsum\"|\"red_outback\"|\"oasis_erg\"|\"sahara_dunes\", weather=\"fair\"|\"cloudy\"|\"overcast\"|\"fog_whiteout\"|\"rain_storm\"|\"winter_snow\", road=true, size=129, tex_res=512, seed=42)
+  biome_world(biome=\"01_tropical_moist\"..\"15_coastal_headland\", desert_sub=\"scrub\"|\"gypsum\"|\"red_outback\"|\"oasis_erg\"|\"sahara_dunes\", weather=\"fair\"|\"cloudy\"|\"overcast\"|\"fog_whiteout\"|\"rain_storm\"|\"winter_snow\", road=true, size=129, tex_res=512, seed=42)
   planet_tile(lat=46.0, lon=7.5, elev_m=850.0, weather=\"fair\", seed=42)
   lidar_csf(demo=true, cloth_m=2.0, rigidity=2, thresh_m=0.45, seed=42)
 Stages:

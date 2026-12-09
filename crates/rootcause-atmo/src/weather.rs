@@ -269,6 +269,56 @@ fn diffuse_transmission(tau: f32) -> f32 {
     1.0 / (1.0 + 0.75 * (1.0 - CLOUD_DIFFUSE_G) * tau.max(0.0))
 }
 
+/// Solar and sky-ambient illumination at cloud sample `p` (planet radius `r_p`).
+///
+/// In daylight (`luma(sun) >= 0.25`) this is exact unscattered `sun_at(p)` plus `amb_up`.
+/// At grazing twilight, point-sampled 3-channel Beer–Lambert over-saturates the direct sun
+/// toward monochromatic red while ground-level `amb_up` sits deep in Earth's shadow; blending
+/// broadband/forward-scattered twilight fill into grazing `sun_light` and scaling `amb_up` by
+/// the altitude-local multiple-scattering ratio `ms(r_p, mu_p) / ms_view` yields realistic muted
+/// dusty-pink dusk altocumulus.
+#[inline]
+fn cloud_twilight_light(sky: &SkyState, p: Vec3, r_p: f32, amb_up: Vec3) -> (Vec3, Vec3) {
+    let sun_direct = sky.sun_at(p);
+    let l_s = luminance(sun_direct);
+    let graze = (1.0 - (l_s * 4.0).clamp(0.0, 1.0)).powi(2);
+    if graze <= 1e-4 {
+        return (sun_direct, amb_up);
+    }
+    let mu_p = p.dot(sky.sun_dir) / r_p.max(1.0);
+    let ms_p = sky.luts.ms_lookup(r_p, mu_p);
+    // Altitude-local twilight skylight is brighter and cooler/bluer at 4–9 km than at shadowed ground.
+    let ms_ratio = (luminance(ms_p) / luminance(sky.ms_view).max(1e-6)).clamp(1.0, 3.0);
+    let amb_local = amb_up * (1.0 + (ms_ratio - 1.0) * graze * 0.85)
+        + ms_p * (graze * 0.28);
+    // Broadband spectral overlap + forward-scattered twilight aureole mute monochromatic grazing red
+    // into soft rose-pink without shifting daylight clouds.
+    let broadband = Vec3::splat(l_s) * Vec3::new(1.12, 0.94, 0.98);
+    let sun_light = sun_direct.lerp(broadband, graze * 0.45);
+    (sun_light, amb_local)
+}
+
+/// Weight for lateral solar-horizon sky illumination on clouds: gentle in daylight so cumulus
+/// bases stay shaded grey, rising into civil twilight when the glowing horizon band and overhead
+/// pink afterglow (`Purpurlicht`) illuminate clouds inside Earth's shadow. Clouds closer to the
+/// sunset direction and lower toward the horizon scatter brighter, more saturated warm rose-pink;
+/// higher/closer overhead clouds viewed from underneath stay darker moody plum.
+#[inline]
+fn twilight_horizon_fill(sky: &SkyState, rd: Vec3, cos_t: f32, cloud_cover: f32) -> Vec3 {
+    let twi = 1.0 - smoothstep(-0.04, 0.12, sky.sun_dir.z);
+    let sun_prox = ((cos_t + 0.25) / 1.25).clamp(0.0, 1.0);
+    let sun_lobe = sun_prox * sun_prox;
+    let low_band = 1.0 - smoothstep(0.04, 0.34, rd.z.max(0.0));
+    let dir_scale = 0.42 + 0.65 * sun_lobe + 0.55 * low_band * (0.35 + 0.65 * sun_prox);
+    // Closer to the sun: warmer, more saturated coral-pink; higher/away: cooler, darker dusty plum.
+    let plum_tint = Vec3::new(0.95, 0.68, 1.40);
+    let coral_tint = Vec3::new(1.38, 0.66, 1.18);
+    let twi_tint = plum_tint.lerp(coral_tint, sun_lobe * (0.4 + 0.6 * low_band));
+    let tint = Vec3::ONE.lerp(twi_tint, twi);
+    let gain = 0.18 + 0.38 * twi * dir_scale;
+    sky.horizon_sun_radiance * tint * (gain * (1.0 - 0.5 * cloud_cover))
+}
+
 #[inline]
 fn luminance(c: Vec3) -> f32 {
     c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
@@ -1014,15 +1064,17 @@ impl WorldWeather {
     }
 
     /// Fair-weather cumulus as individual clouds: one per jittered cell of a `CU_CELL_KM` grid,
-    /// present where a broad coverage field allows. Each is a cluster of rising bubbles with a
-    /// flat base and domed tops somewhat wider than tall, a billowed (cauliflower) surface, and a
-    /// life cycle: it grows, then dissolves, and the cell later hosts a new cloud.
+    /// present where a broad coverage field allows. Each is an asymmetric, gently wind-sheared
+    /// cluster of 2–5 rising convective turrets with an undulating condensation base, meso- and
+    /// fine-scale cauliflower billowing, wispy fringes, and a 20-minute life cycle.
     fn cumulus_density(&self, layer: &CloudLayer, p: Vec3, alt: f32, h: f32, detail: bool, shape_only: bool) -> f32 {
-        let (px, py) = self.advected_frame(CloudKind::Low, p);
+        let (px_raw, py) = self.advected_frame(CloudKind::Low, p);
         let z = alt - layer.base_km;
+        // Gentle downwind tilt with altitude: rising convective turrets shear along +px.
+        let px = px_raw - z * 0.20;
         let g = CU_CELL_KM;
         let (ci, cj) = ((px / g).floor() as i32, (py / g).floor() as i32);
-        let size_k = 0.95 + 1.1 * layer.cover;
+        let size_k = 0.96 + 1.12 * layer.cover;
         let mut best = -1.0f32;
         for dj in -1..=1 {
             for di in -1..=1 {
@@ -1043,59 +1095,78 @@ impl WorldWeather {
                 let life = (phase * PI).sin().max(0.0).powf(0.6);
                 // Many small clouds, few large ones.
                 let sz = hash_unit(hk, 3);
-                let r = g * (0.16 + 0.46 * sz * sz) * size_k * life;
+                let r = g * (0.17 + 0.45 * sz * sz) * size_k * life;
                 if r < 0.02 {
                     continue;
                 }
-                // A cloud is a cluster of rising bubbles: a main dome plus up to three offset
-                // turrets of different heights, so silhouettes are lumpy rather than round.
+                // Always a multi-turret cluster (2–5 asymmetric lobes) so clouds never read as
+                // lonely symmetric eggs or round domes.
                 let hb = cell_hash(i, j, cycle, self.seed ^ 0xCC06);
-                let n_bub = 1 + (hash_unit(hb, 0) * 3.99) as usize;
+                let n_bub = 2 + (hash_unit(hb, 0) * 3.99) as usize;
                 for b in 0..n_bub {
+                    let hbb = cell_hash(i, j, cycle * 8 + b as i32, self.seed ^ 0xCC07);
                     let (ox, oy, rb, tb) = if b == 0 {
-                        (0.0, 0.0, r, 0.8 + 0.8 * hash_unit(h0, 1))
+                        (0.0, 0.0, r * 0.92, 0.85 + 0.85 * hash_unit(h0, 1))
                     } else {
-                        let hbb = cell_hash(i, j, cycle * 8 + b as i32, self.seed ^ 0xCC07);
                         let ang = hash_unit(hbb, 0) * 2.0 * PI;
-                        let off = r * (0.45 + 0.4 * hash_unit(hbb, 1));
-                        (ang.cos() * off, ang.sin() * off, r * (0.45 + 0.35 * hash_unit(hbb, 2)), 0.9 + 1.0 * hash_unit(hbb, 3))
+                        let off = r * (0.42 + 0.55 * hash_unit(hbb, 1));
+                        (
+                            ang.cos() * off,
+                            ang.sin() * off,
+                            r * (0.36 + 0.44 * hash_unit(hbb, 2)),
+                            0.70 + 1.15 * hash_unit(hbb, 3),
+                        )
                     };
-                    // Fair-weather cumulus: height about 0.4–0.8 of the diameter (turrets up to 1),
-                    // capped by the layer.
                     let top = (rb * tb).min(layer.thick_km);
                     if z > top {
                         continue;
                     }
                     let u = z / top;
-                    // Flat base, widest a third of the way up, domed above.
-                    let prof = (1.0 - ((u - 0.3).max(0.0) / 0.7).powi(2)).max(0.0).sqrt()
-                        * (0.82 + 0.18 * smoothstep(0.0, 0.3, u));
+                    // Undulating condensation base, broadest in the lower third, tapering into
+                    // irregular convective turrets aloft.
+                    let prof = (1.0 - ((u - 0.28).max(0.0) / 0.72).powi(2)).max(0.0).sqrt()
+                        * (0.78 + 0.22 * smoothstep(0.0, 0.28, u));
                     let rad = rb * prof;
                     if rad < 1e-3 {
                         continue;
                     }
+                    // Per-turret horizontal anisotropy (0.72..1.32) breaks circular cross-sections.
+                    let hbe = cell_hash(i, j, cycle * 16 + b as i32, self.seed ^ 0xCC09);
+                    let rot = hash_unit(hbe, 0) * PI;
+                    let (sr, cr) = rot.sin_cos();
+                    let stretch = 0.76 + 0.48 * hash_unit(hbe, 1);
                     let (dx, dy) = (px - cx - ox, py - cy - oy);
-                    best = best.max(1.0 - (dx * dx + dy * dy).sqrt() / rad);
+                    let lx = (dx * cr + dy * sr) / stretch;
+                    let ly = (-dx * sr + dy * cr) * stretch;
+                    best = best.max(1.0 - (lx * lx + ly * ly).sqrt() / rad);
                 }
             }
         }
-        if best < -0.45 {
+        if best < -0.58 {
             return 0.0;
         }
         if shape_only {
-            // Far shadow samples: the bubble shapes without their billowed surface.
-            return smoothstep(0.0, 0.22, best + 0.05) * smoothstep(0.0, 0.03, z);
+            // Far shadow samples: macro cluster shape without fine billow noise.
+            return smoothstep(0.0, 0.24, best + 0.04) * smoothstep(0.03, 0.14, z);
         }
-        // Cauliflower surface: billows a few hundred metres across, finer ones on top; little
-        // relief at the base, which stays flat.
+        // Multi-scale cauliflower billowing + 3D turbulent fbm erosion: bold ~550 m convective
+        // lobes carve the macro shape, ~250 m billows + 3-octave 3D turbulence shred smooth
+        // bubble outlines into irregular ragged cumulus domes and undulating undersides.
         let churn = self.time_s * LOW_DETAIL_CHURN_PER_S;
         let q = Vec3::new(px, py, z + churn) / CU_BILLOW_KM;
-        let relief = 0.3 + 0.7 * smoothstep(0.0, 0.25, h);
-        let mut f = best + (worley3_billow(q, self.seed ^ 0xCC04) - 0.55) * 0.7 * relief;
+        let relief = 0.65 + 0.35 * smoothstep(0.0, 0.30, h);
+        let meso = worley3_billow(q * 0.46 + Vec3::new(2.3, -1.7, 0.5), self.seed ^ 0xCC0A) - 0.54;
+        let billow = worley3_billow(q, self.seed ^ 0xCC04) - 0.55;
+        let turb = fbm3(q * 0.68 + Vec3::new(-3.1, 1.4, 0.8), 3, self.seed ^ 0xCC08);
+        let mut f = best + (meso * 0.52 + billow * 0.44 + turb * 0.48) * relief;
         if detail {
-            f += (worley3_billow(q * 2.8 + Vec3::splat(1.7), self.seed ^ 0xCC05) - 0.55) * 0.18 * relief;
+            let fine = worley3_billow(q * 2.7 + Vec3::splat(1.7), self.seed ^ 0xCC05) - 0.55;
+            f += fine * 0.20 * relief;
         }
-        smoothstep(0.0, 0.22, f) * smoothstep(0.0, 0.03, z)
+        // Organic undulating condensation base driven by 3D turbulence (no concentric bullseye ring).
+        let z_floor = 0.01 + 0.13 * (0.5 + 0.5 * turb);
+        let base_fade = smoothstep(z_floor, z_floor + 0.09, z);
+        smoothstep(0.0, 0.25, f) * base_fade
     }
 
     /// Cloud density in `[0, 1]` at planet-space position `p` (km). `detail` adds the
@@ -1180,13 +1251,13 @@ impl WorldWeather {
             return None;
         }
         let path = t1 - t0;
-        let n = match layer.kind {
-            // Coarse steps only find the clouds; inside them the march refines (see below).
-            CloudKind::Low => (24.0 + (path / layer.thick_km * 2.0).min(16.0)) as usize,
-            CloudKind::Altocumulus => (12.0 + (path / layer.thick_km).min(20.0)) as usize,
-            CloudKind::Cirrus => 8,
+        // Continuous perspective-adaptive coarse step: avoids integer step-count scanline jumps
+        // and keeps distant grazing cumulus resolved smaller than individual cloud puffs.
+        let (base_dt, dist_scale) = match layer.kind {
+            CloudKind::Low => ((path / 26.0).min(0.42), 48.0f32),
+            CloudKind::Altocumulus => ((path / 16.0).min(0.45), 60.0f32),
+            CloudKind::Cirrus => (path / 8.0, 1.0e9f32),
         };
-        let dt = path / n as f32;
 
         let sun = sky.sun_dir;
         let cos_t = rd.dot(sun);
@@ -1198,6 +1269,7 @@ impl WorldWeather {
             k *= CLOUD_MS_PHASE;
         }
         let amb_up = sky.mean_sky_radiance_up;
+        let hor_sun = twilight_horizon_fill(sky, rd, cos_t, self.cloud_cover);
         let e_ground = sky.sun_transmittance_view * sun.z.max(0.0) * (1.0 - 0.6 * self.cloud_cover)
             + sky.sky_irradiance_view;
         let amb_ground = e_ground * (sky.luts.params.ground_albedo / PI);
@@ -1213,16 +1285,17 @@ impl WorldWeather {
         // Back to coarse after a run of empty fine samples.
         const REFINE: f32 = 4.0;
         const EMPTY_TO_COARSE: u32 = 4;
-        let fine_dt = dt / REFINE;
-        let mut t = t0 + jitter * dt;
+        let mut t = t0 + jitter * base_dt;
         let mut fine = false;
         let mut empty = 0u32;
         // Fine samples already showed the air before here is clear: never back up past it.
         let mut clear_to = t0;
-        let mut budget = n * 4;
+        let mut budget = 240usize;
         while t < t1 && budget > 0 {
             budget -= 1;
-            let step = if fine { fine_dt } else { dt };
+            let coarse_dt = base_dt * (1.0 + (t - t0).max(0.0) / dist_scale);
+            let fine_dt = coarse_dt / REFINE;
+            let step = if fine { fine_dt } else { coarse_dt };
             let p = ro + rd * t;
             let fade = 1.0 - smoothstep(0.6 * MAX_PATH_KM, MAX_PATH_KM, t - t0);
             // The finest detail (about 90 m) is smaller than a pixel beyond roughly 30 km, where it
@@ -1243,13 +1316,13 @@ impl WorldWeather {
             if !fine {
                 fine = true;
                 empty = 0;
-                t = (t - dt + jitter * fine_dt).max(clear_to);
+                t = (t - coarse_dt + jitter * fine_dt).max(clear_to);
                 continue;
             }
             empty = 0;
-            // Inside, aim for about 0.35 optical depth per step, but never much past the fine
-            // step: a longer one from a thin fringe could skip a whole billow.
-            let dt = (0.35 / (d * layer.sigma_t)).clamp(fine_dt, 1.5 * fine_dt);
+            // Inside, aim for about 0.35 optical depth per step, capped tightly enough at grazing
+            // angles so distant cumulus never slice into horizontal bands.
+            let dt = (0.35 / (d * layer.sigma_t)).clamp(fine_dt.min(0.08), 1.5 * fine_dt);
             // Raymarched optical depth toward the sun.
             let mut tau = 0.0f32;
             let mut prev = 0.0f32;
@@ -1268,14 +1341,29 @@ impl WorldWeather {
                 b *= CLOUD_MS_SCATTERING;
             }
             // Optical depth to the layer top, for sky light coming down through the deck.
-            let alt_p = p.length() - EARTH_RADIUS_KM;
+            let r_p = p.length();
+            let alt_p = r_p - EARTH_RADIUS_KM;
             let h = ((alt_p - layer.base_km) / layer.thick_km).clamp(0.0, 1.0);
             let up_len = (1.0 - h) * layer.thick_km;
+            // Optical depth into the upper sky hemisphere (fanned cone, not a vertical laser line,
+            // so overhead cloud undersides shade softly without projecting hard oval bubble rings).
             let mut tau_up = 0.0f32;
-            for f in [0.2f32, 0.55, 0.9] {
-                tau_up += self.shadow_density_far(layer, p + Vec3::Z * (f * up_len)) * layer.sigma_t * up_len / 3.0;
+            const UP_CONE: [(f32, f32, f32, bool); 4] = [
+                (0.0, 0.0, 0.14, true),
+                (0.20, 0.14, 0.34, true),
+                (-0.22, 0.16, 0.58, false),
+                (0.04, -0.24, 0.86, false),
+            ];
+            for (ox, oy, f, use_billow) in UP_CONE {
+                let q = p + Vec3::new(ox * up_len, oy * up_len, f * up_len);
+                let dens = if use_billow {
+                    self.cloud_density(layer, q, false)
+                } else {
+                    self.shadow_density_far(layer, q)
+                };
+                tau_up += dens * layer.sigma_t * (0.25 * up_len);
             }
-            let sun_light = sky.sun_at(p);
+            let (sun_light, amb_local) = cloud_twilight_light(sky, p, r_p, amb_up);
             // Optical depth on the far side, along the beam away from the sun, to the layer edge.
             let to_edge = if sun.z > 1e-3 {
                 (alt_p - layer.base_km) / sun.z
@@ -1301,7 +1389,8 @@ impl WorldWeather {
             // Sky light from above. Single scattering of a uniform hemisphere gives L/2, but in a
             // conservative medium multiple scattering drives the interior radiance toward the
             // incident L itself, attenuated by diffuse transmission from the layer top.
-            let ambient = amb_up * (AMBIENT_MS * diffuse_transmission(tau_up))
+            let ambient = amb_local * (AMBIENT_MS * diffuse_transmission(tau_up))
+                + hor_sun * diffuse_transmission(0.6 * tau + 0.4 * tau_up)
                 + amb_ground * (0.5 * (1.0 - 0.5 * h));
             let source = sun_light * s_sun + diffuse + ambient;
             let step_t = (-d * layer.sigma_t * dt).exp();
@@ -1358,6 +1447,7 @@ impl WorldWeather {
             k *= CLOUD_MS_PHASE;
         }
         let amb_up = sky.mean_sky_radiance_up;
+        let hor_sun = twilight_horizon_fill(sky, rd, cos_t, self.cloud_cover);
         let e_ground = sky.sun_transmittance_view * sun.z.max(0.0) * (1.0 - 0.6 * self.cloud_cover)
             + sky.sky_irradiance_view;
         let amb_ground = e_ground * (sky.luts.params.ground_albedo / PI);
@@ -1391,7 +1481,8 @@ impl WorldWeather {
                 a *= CLOUD_MS_EXTINCTION;
                 b *= CLOUD_MS_SCATTERING;
             }
-            let alt_p = p.length() - EARTH_RADIUS_KM;
+            let r_p = p.length();
+            let alt_p = r_p - EARTH_RADIUS_KM;
             let h = ((alt_p - layer.base_km) / layer.thick_km).clamp(0.0, 1.0);
             let up_len = (1.0 - h) * layer.thick_km;
             let mut tau_up = 0.0f32;
@@ -1400,7 +1491,7 @@ impl WorldWeather {
                     * layer.sigma_t
                     * (0.5 * up_len);
             }
-            let sun_light = sky.sun_at(p);
+            let (sun_light, amb_local) = cloud_twilight_light(sky, p, r_p, amb_up);
             let to_edge = if sun.z > 1e-3 {
                 (alt_p - layer.base_km) / sun.z
             } else if sun.z < -1e-3 {
@@ -1418,7 +1509,8 @@ impl WorldWeather {
             let tau_tot = tau + tau_far;
             let field = (0.5 + k_diff * tau_far) / (1.0 + k_diff * tau_tot);
             let diffuse = sun_light * (field * (1.0 - (-2.0 * (1.0 - CLOUD_DIFFUSE_G) * tau_tot).exp()) / PI);
-            let ambient = amb_up * (AMBIENT_MS * diffuse_transmission(tau_up))
+            let ambient = amb_local * (AMBIENT_MS * diffuse_transmission(tau_up))
+                + hor_sun * diffuse_transmission(0.6 * tau + 0.4 * tau_up)
                 + amb_ground * (0.5 * (1.0 - 0.5 * h));
             let source = sun_light * s_sun + diffuse + ambient;
             let step_t = (-d * layer.sigma_t * dt).exp();
@@ -2462,5 +2554,75 @@ mod tests {
         let dap = dusk.aerial_perspective(&dsky, &dlt);
         let (dl, dt) = dap.eval(Vec3::new(0.0, 0.0, 20.0), Vec3::X, 2000.0, 0.0, &dsky, &dlt);
         assert!(dl.is_finite() && dl.min_element() >= 0.0 && dt.min_element() > 0.8);
+    }
+
+    #[test]
+    fn dusk_altocumulus_is_muted_pink_not_oversaturated_red() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        w.sun_elev_deg = -2.3;
+        w.sun_az_deg = 200.0;
+        w.cloud_cover = 0.0;
+        w.mid_cloud_cover = 0.5;
+        w.high_cloud_cover = 0.0;
+        w.haze = 0.6;
+        w.refresh_physical_sky();
+        let sky = w.sky();
+        let alto = w.cloud_layers().into_iter().find(|l| l.kind == CloudKind::Altocumulus).expect("alto layer");
+        let mut r_sum = 0.0f32;
+        let mut g_sum = 0.0f32;
+        let mut b_sum = 0.0f32;
+        let mut count = 0usize;
+        // Sample lit altocumulus toward the sunset azimuth at moderate elevations.
+        for a in 0..16 {
+            let el = (4.0 + a as f32 * 1.2).to_radians();
+            for b in 0..24 {
+                let az = (w.sun_az_deg - 40.0 + b as f32 * 3.5).to_radians();
+                let d = Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+                if let Some(hit) = w.march_clouds(&sky, &alto, d, 0.5) {
+                    if hit.transmittance < 0.7 {
+                        let exp_lin = hit.scattered * (w.exposure * 2f32.powf(0.5));
+                        let t = aces_filmic(exp_lin.to_array());
+                        let srgb = [
+                            t[0].max(0.0).powf(1.0 / 2.2),
+                            t[1].max(0.0).powf(1.0 / 2.2),
+                            t[2].max(0.0).powf(1.0 / 2.2),
+                        ];
+                        if srgb[0] > 0.35 {
+                            r_sum += srgb[0];
+                            g_sum += srgb[1];
+                            b_sum += srgb[2];
+                            count += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(count > 10, "expected lit dusk altocumulus samples, got {count}");
+        let (r, g, b) = (r_sum / count as f32, g_sum / count as f32, b_sum / count as f32);
+        let sat = (r.max(g).max(b) - r.min(g).min(b)) / r.max(g).max(b).max(1e-4);
+        assert!(r > g, "dusk altocumulus should still read warm/pink: ({r:.3}, {g:.3}, {b:.3})");
+        assert!(
+            sat < 0.45,
+            "dusk altocumulus too saturated (expected muted pink < 0.45): sat={sat:.3}, rgb=({r:.3}, {g:.3}, {b:.3})"
+        );
+    }
+
+    #[test]
+    fn grazing_cumulus_march_is_finite_and_continuous_near_horizon() {
+        let w = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        let sky = w.sky();
+        let low = w.cloud_layer().expect("low cumulus layer");
+        let az = 180.0f32.to_radians();
+        let mut hits = 0usize;
+        for k in 0..40 {
+            let el = (0.5 + k as f32 * 0.1).to_radians();
+            let d = Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+            if let Some(h) = w.march_clouds(&sky, &low, d, 0.5) {
+                assert!(h.scattered.is_finite() && h.transmittance.is_finite());
+                assert!((0.0..=1.0).contains(&h.transmittance));
+                hits += 1;
+            }
+        }
+        assert!(hits > 10, "expected horizon cumulus hits, got {hits}");
     }
 }

@@ -101,8 +101,10 @@ the dev machine responsive.
   is an area fraction.
 - **Cumulus** — fair-weather cumulus (the Fair and WinterSnow presets) are individual clouds: one
   per jittered cell of a 1.8 km grid, present where a broad (about 14 km) coverage field allows,
-  with sizes skewed toward small clouds. Each is a cluster of one to four rising bubbles with a flat
-  base and domes about 0.4–0.8 as tall as they are wide, surfaced with billows at 250 m and 90 m.
+  with sizes skewed toward small clouds. Each is an asymmetric, gently downwind-sheared cluster of
+  two to five anisotropic rising turrets (0.4–0.9 as tall as wide), sculpted by ~550 m convective
+  lobes, ~250 m billows, 3-octave 3D turbulence, and ~90 m fine detail, with an undulating LCL
+  condensation base (no flat circular cutout) and a 4-tap fanned upper-hemisphere `tau_up` cone.
   Each cloud grows and dissolves over 20 minutes, after which its cell hosts a new one. Cover is calibrated as area fraction (within 0.06 up to
   0.5) and saturates near 0.65, where real skies turn to stratocumulus. Tall clouds show their
   sides, so from the ground a 0.5 cover hides about 80% of the sky; the Fair preset uses 0.3.
@@ -172,8 +174,26 @@ Measured against the reference frames with the matched camera (mean sRGB of sky 
 included), the dusk sky is within about 10 levels per channel from zenith to horizon; the day sky
 is within about 15, still slightly less saturated at the top and warmer at the horizon near the sun.
 
-What the reference still has that we do not: real
-materials (the renderer's colours are hand-authored, and a coastal dry-grass headland + ocean biome
-with wave spectrum, whitecaps, and shoreline foam has no biome yet). At dusk the lit altocumulus
-still come out more saturated than the reference's muted pink, and distant cumulus show faint
-horizontal banding from coarse steps at grazing angles.
+- **Dusk clouds & grazing cumulus** — `cloud_twilight_light` blends altitude-local
+  multiple-scattered twilight skylight (`ms_lookup(r_p, mu_p)`) and broadband grazing twilight
+  fill when the direct beam is heavily attenuated, muting dusk altocumulus from oversaturated red
+  into dusty rose-pink without altering daytime clouds. `SkyState::horizon_sun_radiance`
+  (solar-side horizon band `1°..7.5°`) adds lateral twilight afterglow (`Purpurlicht`) illumination
+  onto low cumulus flanks and undersides so clouds inside Earth's shadow tint dusty rose-mauve
+  (`R > B > G`) instead of flat neutral charcoal grey. `march_clouds` uses continuous
+  perspective-adaptive coarse steps (`base_dt * (1 + d_path / dist_scale)`) with optical fine steps
+  capped at `0.08 km`, removing integer step-count seams and grazing horizon banding.
+
+- **Coastal dry-grass headland & open ocean biome (`15_coastal_headland`)** — added
+  `WwfBiome::CoastalHeadland` (`crates/rootcause-eco/src/biomes.rs`) and full terrain/ocean
+  rendering (`crates/rootcause-export/src/biome_world.rs`). Smooth-unioned rolling dry-grass
+  headland ridges drop over craggy dark basalt sea cliffs (with darkened low-roughness wet splash
+  zones `0..4 m` above sea level) into an open ocean bay extending 80 km to the curved-Earth
+  horizon, framed by a distant ridged cape catching aerial perspective. `eval_ocean_surface`
+  evaluates a 6-band directional trochoidal wave spectrum (`λ = 3.1..61 m`, deep-water dispersion
+  animated over `time_s`, spatial group modulation, and distance anti-aliasing), capillary ripples,
+  backlit turquoise crest subsurface scatter, wind-driven whitecaps, and rolling shoreline surf
+  foam shaded physically under sun and sky.
+
+What the reference still has that we do not: real textured PBR materials (the renderer's surface
+colours are still procedural rather than scanned/photogrammetry textures).

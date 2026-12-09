@@ -253,7 +253,7 @@ impl BaseLuts {
     }
 
     #[inline]
-    fn ms_lookup(&self, r: f32, mu_s: f32) -> Vec3 {
+    pub(crate) fn ms_lookup(&self, r: f32, mu_s: f32) -> Vec3 {
         let u = (mu_s * 0.5 + 0.5).clamp(0.0, 1.0);
         let v = ((r - self.params.bottom_km) / (self.params.top_km - self.params.bottom_km)).clamp(0.0, 1.0);
         sample_grid(&self.multiscatter, MS_RES, MS_RES, u, v, false)
@@ -394,6 +394,9 @@ pub struct SkyState {
     pub sky_irradiance_view: Vec3,
     /// Mean clear-sky radiance over the upper hemisphere at the viewer.
     pub mean_sky_radiance_up: Vec3,
+    /// Mean clear-sky radiance of the solar-side horizon band (`±45°` azimuth, `2°..16°` elevation):
+    /// drives warm twilight afterglow (`Purpurlicht`) and horizon bounce on cloud flanks/bases.
+    pub horizon_sun_radiance: Vec3,
     /// Colour of `FOG_REFERENCE_KM` of near-horizontal air, `L_in / (1 − T)`, by azimuth.
     fog_ring: Vec<Vec3>,
 }
@@ -450,6 +453,7 @@ impl SkyState {
             sky_view: vec![Vec3::ZERO; SKY_W * SKY_H],
             sky_irradiance_view: Vec3::ZERO,
             mean_sky_radiance_up: Vec3::ZERO,
+            horizon_sun_radiance: Vec3::ZERO,
             fog_ring: vec![Vec3::ZERO; FOG_RING],
         };
         let fog_el = 0.5f32.to_radians();
@@ -483,6 +487,20 @@ impl SkyState {
         let w = 2.0 * PI / (n_mu * n_phi) as f32;
         st.sky_irradiance_view = irr * w;
         st.mean_sky_radiance_up = mean / (n_mu * n_phi) as f32;
+        // Mean sky radiance of the glowing horizon arc toward the sun (for lateral twilight cloud fill).
+        let sun_az = sun.y.atan2(sun.x);
+        let mut hor_acc = Vec3::ZERO;
+        let mut hor_n = 0usize;
+        for el_deg in [1.0f32, 2.5, 4.5, 7.5] {
+            let el = el_deg.to_radians();
+            for da_deg in [-35.0f32, -18.0, 0.0, 18.0, 35.0] {
+                let az = sun_az + da_deg.to_radians();
+                let d = Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+                hor_acc += st.sky_view_radiance(d);
+                hor_n += 1;
+            }
+        }
+        st.horizon_sun_radiance = hor_acc / hor_n as f32;
         st
     }
 
