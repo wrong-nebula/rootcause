@@ -2110,6 +2110,8 @@ fn render_terrain_and_water_pass(
     let sky = weather.sky();
     let lighting = weather.surface_lighting();
     let lighting = lighting.as_ref();
+    let refl_sky = water_z.map(|_| weather.reflection_sky());
+    let refl_sky = refl_sky.as_deref();
     let aspect = width as f32 / height as f32;
     let has_smart_trees = smart_forest.map(|sf| !sf.instances.is_empty()).unwrap_or(false);
     // When real 10,000+ SmartImposter 1-box trees cover the landscape, keep the terrain crisp
@@ -2186,7 +2188,10 @@ fn render_terrain_and_water_pass(
                 let fresnel = 0.02 + 0.98 * (1.0 - ndv).powi(5);
                 let refl_dir = (rd - wn * (2.0 * rd.dot(wn))).normalize();
                 let refl_up = Vec3::new(refl_dir.x, refl_dir.y, refl_dir.z.abs().max(0.012)).normalize();
-                let mut refl_lin = weather.sky_radiance_at(&sky, refl_up, false) * weather.exposure;
+                let mut refl_lin = refl_sky
+                    .map(|rs| rs.sample(refl_up))
+                    .unwrap_or_else(|| weather.sky_radiance_reflection_at(&sky, refl_up))
+                    * weather.exposure;
                 let c_sh = cloud_ground_shadow(lighting, wp.x, wp.y);
 
                 if is_fjord_mode

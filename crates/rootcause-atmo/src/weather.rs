@@ -178,6 +178,11 @@ const CLOUD_DIFFUSE_G: f32 = 0.85;
 // Sun-shadow sample positions as fractions of the light path: dense near the point so billows a
 // few tens of metres across shade each other, sparse further in.
 const CLOUD_SHADOW_TAPS: [f32; 8] = [0.012, 0.03, 0.06, 0.11, 0.19, 0.32, 0.52, 0.85];
+/// Coarser sun-shadow taps for the fast reflection march (same total optical path).
+const REFL_SHADOW_TAPS: [f32; 4] = [0.04, 0.14, 0.38, 0.85];
+/// Upper-hemisphere reflection sky LUT resolution (sub-degree azimuth and near-horizon elevation).
+const REFL_SKY_W: usize = 384;
+const REFL_SKY_H: usize = 96;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CloudKind {
@@ -423,6 +428,55 @@ type LightingKey = [u32; 14];
 
 fn lighting_cache() -> &'static Mutex<Vec<(LightingKey, Arc<SurfaceLighting>)>> {
     static C: OnceLock<Mutex<Vec<(LightingKey, Arc<SurfaceLighting>)>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Cached upper-hemisphere sky-and-cloud radiance map (no solar disk, unexposed HDR) for fast
+/// water reflections.
+#[derive(Debug)]
+pub struct ReflectionSky {
+    width: usize,
+    height: usize,
+    grid: Vec<Vec3>,
+}
+
+impl ReflectionSky {
+    #[inline]
+    fn uv_to_dir(u: f32, v: f32) -> Vec3 {
+        let el = 0.5 * PI * v * v;
+        let az = u * 2.0 * PI;
+        Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin())
+    }
+
+    /// Bilinearly sample unexposed HDR sky-and-cloud radiance along upper-hemisphere direction
+    /// `dir` (Z-up). Directions below the horizon clamp to the horizon ring.
+    #[inline]
+    #[must_use]
+    pub fn sample(&self, dir: Vec3) -> Vec3 {
+        let d = dir.normalize_or(Vec3::Z);
+        let el = d.z.clamp(0.0, 1.0).asin();
+        let v = (el / (0.5 * PI)).clamp(0.0, 1.0).sqrt();
+        let u = (d.y.atan2(d.x) / (2.0 * PI)).rem_euclid(1.0);
+        let fx = u * self.width as f32 - 0.5;
+        let fl = fx.floor();
+        let x0 = (fl as i64).rem_euclid(self.width as i64) as usize;
+        let x1 = (x0 + 1) % self.width;
+        let tx = fx - fl;
+        let fy = (v * self.height as f32 - 0.5).clamp(0.0, (self.height - 1) as f32);
+        let y0 = (fy.floor() as usize).min(self.height - 1);
+        let y1 = (y0 + 1).min(self.height - 1);
+        let ty = fy - fy.floor();
+        let a = self.grid[y0 * self.width + x0].lerp(self.grid[y0 * self.width + x1], tx);
+        let b = self.grid[y1 * self.width + x0].lerp(self.grid[y1 * self.width + x1], tx);
+        a.lerp(b, ty)
+    }
+}
+
+type ReflectionKey = [u32; 13];
+type ReflectionCache = Vec<(ReflectionKey, Arc<ReflectionSky>)>;
+
+fn reflection_cache() -> &'static Mutex<ReflectionCache> {
+    static C: OnceLock<Mutex<ReflectionCache>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(Vec::new()))
 }
 
@@ -1104,6 +1158,238 @@ impl WorldWeather {
             transmittance: trans,
             depth_km: depth_acc / w_acc,
         })
+    }
+
+    /// Single-speed reflection cloud march: no 4× fine refinement and fewer shape-only
+    /// shadow/ambient/far-side taps, keeping exact primary cloud density so gaps and silhouettes
+    /// match the sky above.
+    fn march_clouds_fast(&self, sky: &SkyState, layer: &CloudLayer, rd: Vec3, jitter: f32) -> Option<CloudHit> {
+        const MAX_PATH_KM: f32 = 90.0;
+        if rd.z < -0.02 {
+            return None;
+        }
+        let ro = SkyState::view_origin();
+        let r_base = EARTH_RADIUS_KM + layer.base_km;
+        let t0 = ray_sphere(ro, rd, r_base)?.1;
+        let t1 = ray_sphere(ro, rd, r_base + layer.thick_km)?.1.min(t0 + MAX_PATH_KM);
+        if t1 <= t0 {
+            return None;
+        }
+        let path = t1 - t0;
+        let n = match layer.kind {
+            CloudKind::Low => (18.0 + (path / layer.thick_km * 1.5).min(14.0)) as usize,
+            CloudKind::Altocumulus => (10.0 + (path / layer.thick_km * 0.6).min(12.0)) as usize,
+            CloudKind::Cirrus => 5,
+        };
+        let dt = path / n as f32;
+
+        let sun = sky.sun_dir;
+        let cos_t = rd.dot(sun);
+        let mut phases = [0.0f32; CLOUD_OCTAVES];
+        let mut k = 1.0f32;
+        for ph in phases.iter_mut() {
+            *ph = CLOUD_LOBE_BLEND * henyey_greenstein(cos_t, CLOUD_G_FORWARD * k)
+                + (1.0 - CLOUD_LOBE_BLEND) * henyey_greenstein(cos_t, CLOUD_G_BACK * k);
+            k *= CLOUD_MS_PHASE;
+        }
+        let amb_up = sky.mean_sky_radiance_up;
+        let e_ground = sky.sun_transmittance_view * sun.z.max(0.0) * (1.0 - 0.6 * self.cloud_cover)
+            + sky.sky_irradiance_view;
+        let amb_ground = e_ground * (sky.luts.params.ground_albedo / PI);
+        let light_len = (layer.thick_km / sun.z.max(0.35)).min(layer.thick_km * 3.0);
+        let k_diff = 0.75 * (1.0 - CLOUD_DIFFUSE_G);
+
+        let mut trans = 1.0f32;
+        let mut scat = Vec3::ZERO;
+        let mut depth_acc = 0.0f32;
+        let mut w_acc = 0.0f32;
+        for s in 0..n {
+            let t = t0 + (s as f32 + jitter) * dt;
+            let p = ro + rd * t;
+            let fade = 1.0 - smoothstep(0.6 * MAX_PATH_KM, MAX_PATH_KM, t - t0);
+            let d = self.cloud_density(layer, p, t < 25.0) * fade;
+            if d <= 1e-3 {
+                continue;
+            }
+            let mut tau = 0.0f32;
+            let mut prev = 0.0f32;
+            for f in REFL_SHADOW_TAPS {
+                let dist = f * light_len;
+                let dens = self.shadow_density_far(layer, p + sun * dist);
+                tau += dens * layer.sigma_t * (dist - prev);
+                prev = dist;
+            }
+            let mut s_sun = 0.0f32;
+            let (mut a, mut b) = (1.0f32, 1.0f32);
+            for ph in phases {
+                s_sun += b * (-a * tau).exp() * ph;
+                a *= CLOUD_MS_EXTINCTION;
+                b *= CLOUD_MS_SCATTERING;
+            }
+            let alt_p = p.length() - EARTH_RADIUS_KM;
+            let h = ((alt_p - layer.base_km) / layer.thick_km).clamp(0.0, 1.0);
+            let up_len = (1.0 - h) * layer.thick_km;
+            let mut tau_up = 0.0f32;
+            for f in [0.28f32, 0.75] {
+                tau_up += self.shadow_density_far(layer, p + Vec3::Z * (f * up_len))
+                    * layer.sigma_t
+                    * (0.5 * up_len);
+            }
+            let sun_light = sky.sun_at(p);
+            let to_edge = if sun.z > 1e-3 {
+                (alt_p - layer.base_km) / sun.z
+            } else if sun.z < -1e-3 {
+                (layer.base_km + layer.thick_km - alt_p) / -sun.z
+            } else {
+                light_len
+            };
+            let far_len = to_edge.clamp(0.0, light_len);
+            let mut tau_far = 0.0f32;
+            for f in [0.25f32, 0.72] {
+                tau_far += self.shadow_density_far(layer, p - sun * (f * far_len))
+                    * layer.sigma_t
+                    * (0.5 * far_len);
+            }
+            let tau_tot = tau + tau_far;
+            let field = (0.5 + k_diff * tau_far) / (1.0 + k_diff * tau_tot);
+            let diffuse = sun_light * (field * (1.0 - (-2.0 * (1.0 - CLOUD_DIFFUSE_G) * tau_tot).exp()) / PI);
+            let ambient = amb_up * (AMBIENT_MS * diffuse_transmission(tau_up))
+                + amb_ground * (0.5 * (1.0 - 0.5 * h));
+            let source = sun_light * s_sun + diffuse + ambient;
+            let step_t = (-d * layer.sigma_t * dt).exp();
+            let absorbed = trans * (1.0 - step_t);
+            scat += source * absorbed;
+            depth_acc += t * absorbed;
+            w_acc += absorbed;
+            trans *= step_t;
+            if trans < 0.01 {
+                break;
+            }
+        }
+        if w_acc < 1e-4 {
+            return None;
+        }
+        Some(CloudHit {
+            scattered: scat,
+            transmittance: trans,
+            depth_km: depth_acc / w_acc,
+        })
+    }
+
+    fn sky_radiance_reflection_with_layers(
+        &self,
+        sky: &SkyState,
+        layers: &[CloudLayer],
+        rd: Vec3,
+        jitter: f32,
+    ) -> Vec3 {
+        let dir = rd.normalize_or_zero();
+        let mut l = sky.sky_view_radiance(dir);
+        for layer in layers.iter().rev() {
+            if let Some(hit) = self.march_clouds_fast(sky, layer, dir, jitter) {
+                let (inscatter, t_air) = sky.aerial_perspective(dir, hit.depth_km);
+                l = l * hit.transmittance + inscatter * (1.0 - hit.transmittance) + t_air * hit.scattered;
+            }
+        }
+        if self.preset == WeatherPreset::FogWhiteout {
+            let flat = Vec3::new(dir.x, dir.y, 0.03).normalize_or_zero();
+            let mist = luminance(sky.sky_view_radiance(flat)) * 0.95;
+            l = l.lerp(Vec3::splat(mist), 0.88);
+        }
+        l
+    }
+
+    /// Cheaper sky-and-cloud radiance (no solar disk) for water reflections using a single-speed
+    /// shape-only cloud march.
+    #[must_use]
+    pub fn sky_radiance_reflection_at(&self, sky: &SkyState, rd: Vec3) -> Vec3 {
+        let layers = self.cloud_layers();
+        self.sky_radiance_reflection_with_layers(sky, &layers, rd.normalize_or(Vec3::Z), 0.5)
+    }
+
+    /// Cached upper-hemisphere reflection sky dome for fast per-pixel water reflections.
+    pub fn reflection_sky(&self) -> Arc<ReflectionSky> {
+        let key: ReflectionKey = [
+            self.sun_elev_deg.to_bits(),
+            self.sun_az_deg.to_bits(),
+            self.haze.to_bits(),
+            self.cloud_cover.to_bits(),
+            self.cloud_ceiling.to_bits(),
+            self.mid_cloud_cover.to_bits(),
+            self.high_cloud_cover.to_bits(),
+            self.wind_az_deg.to_bits(),
+            self.wind_mps.to_bits(),
+            self.time_s.to_bits(),
+            self.preset as u32,
+            self.seed as u32,
+            (self.seed >> 32) as u32,
+        ];
+        if let Some((_, rs)) = reflection_cache()
+            .lock()
+            .expect("reflection sky cache lock poisoned")
+            .iter()
+            .find(|(k, _)| *k == key)
+        {
+            return rs.clone();
+        }
+        let rs = Arc::new(self.build_reflection_sky());
+        let mut cache = reflection_cache()
+            .lock()
+            .expect("reflection sky cache lock poisoned");
+        if let Some((_, existing)) = cache.iter().find(|(k, _)| *k == key) {
+            return existing.clone();
+        }
+        if cache.len() >= 8 {
+            cache.remove(0);
+        }
+        cache.push((key, rs.clone()));
+        rs
+    }
+
+    fn build_reflection_sky(&self) -> ReflectionSky {
+        let sky = self.sky();
+        let layers = self.cloud_layers();
+        let (w, h) = (REFL_SKY_W, REFL_SKY_H);
+        let mut grid = vec![Vec3::ZERO; w * h];
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let threads = std::thread::available_parallelism()
+                .map(|p| p.get().clamp(1, 4))
+                .unwrap_or(4);
+            let rows_per = h.div_ceil(threads);
+            let sky_ref = sky.as_ref();
+            let layers_ref = layers.as_slice();
+            std::thread::scope(|sc| {
+                for (ci, chunk) in grid.chunks_mut(rows_per * w).enumerate() {
+                    let y0 = ci * rows_per;
+                    sc.spawn(move || {
+                        let chunk_rows = chunk.len() / w;
+                        for dy in 0..chunk_rows {
+                            let j = y0 + dy;
+                            let v = (j as f32 + 0.5) / h as f32;
+                            let row = &mut chunk[dy * w..(dy + 1) * w];
+                            for (i, cell) in row.iter_mut().enumerate() {
+                                let u = (i as f32 + 0.5) / w as f32;
+                                let dir = ReflectionSky::uv_to_dir(u, v);
+                                *cell = self.sky_radiance_reflection_with_layers(sky_ref, layers_ref, dir, 0.5);
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            for j in 0..h {
+                let v = (j as f32 + 0.5) / h as f32;
+                for i in 0..w {
+                    let u = (i as f32 + 0.5) / w as f32;
+                    let dir = ReflectionSky::uv_to_dir(u, v);
+                    grid[j * w + i] = self.sky_radiance_reflection_with_layers(&sky, &layers, dir, 0.5);
+                }
+            }
+        }
+        ReflectionSky { width: w, height: h, grid }
     }
 
     fn sky_radiance_with(&self, sky: &SkyState, rd: Vec3, sun_disk: bool) -> Vec3 {
@@ -1816,5 +2102,73 @@ mod tests {
         let is_sky: Vec<bool> = (0..w * h).map(|i| i / w < 2).collect();
         assert_eq!(sky_edge_pixels(w, h, &value, &is_sky, 0.1), vec![2, 3, 8, 9]);
         assert!(sky_edge_pixels(w, h, &value, &is_sky, 0.7).is_empty());
+    }
+
+    #[test]
+    fn reflection_sky_matches_full_sky_mean_and_colour() {
+        for preset in [WeatherPreset::Fair, WeatherPreset::Cloudy, WeatherPreset::Overcast] {
+            let w = WorldWeather::from_preset(preset, 42);
+            let sky = w.sky();
+            let refl = w.reflection_sky();
+            let mut full_sum = Vec3::ZERO;
+            let mut refl_sum = Vec3::ZERO;
+            let n_el = 8usize;
+            let n_az = 16usize;
+            for a in 0..n_el {
+                let el = (3.0 + 75.0 * (a as f32 + 0.5) / n_el as f32).to_radians();
+                for b in 0..n_az {
+                    let az = 2.0 * PI * (b as f32 + 0.5) / n_az as f32;
+                    let d = Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+                    let f = w.sky_radiance_at(&sky, d, false);
+                    let r = refl.sample(d);
+                    assert!(r.is_finite() && r.min_element() >= 0.0, "invalid reflection radiance: {r:?}");
+                    full_sum += f;
+                    refl_sum += r;
+                }
+            }
+            for c in 0..3 {
+                let rel = (refl_sum[c] - full_sum[c]).abs() / full_sum[c].max(1e-4);
+                assert!(
+                    rel < 0.15,
+                    "{preset:?} channel {c} drift too high: refl={} full={} (rel={rel:.3})",
+                    refl_sum[c],
+                    full_sum[c]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reflection_sky_evolves_smoothly_over_time() {
+        let mut frames = Vec::new();
+        for step in 0..5 {
+            let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+            w.time_s = step as f32 * 15.0;
+            w.refresh_physical_sky();
+            frames.push(w.reflection_sky());
+        }
+        let mut diffs = Vec::new();
+        for pair in frames.windows(2) {
+            let mut acc = 0.0f32;
+            let mut n = 0usize;
+            for a in 0..12 {
+                let el = (4.0 + 45.0 * (a as f32 + 0.5) / 12.0).to_radians();
+                for b in 0..24 {
+                    let az = 2.0 * PI * (b as f32 + 0.5) / 24.0;
+                    let d = Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+                    acc += (pair[1].sample(d) - pair[0].sample(d)).abs().element_sum() / 3.0;
+                    n += 1;
+                }
+            }
+            diffs.push(acc / n as f32);
+        }
+        diffs.sort_by(|a, b| a.total_cmp(b));
+        let median = diffs[diffs.len() / 2];
+        let max = *diffs.last().expect("non-empty diffs");
+        assert!(median > 0.0, "clouds should move over 15 s steps");
+        assert!(
+            max <= median * 2.0,
+            "reflection timelapse popped: diffs={diffs:?} (median={median:.5}, max={max:.5})"
+        );
     }
 }

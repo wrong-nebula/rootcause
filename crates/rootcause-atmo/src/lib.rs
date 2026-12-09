@@ -20,8 +20,8 @@ pub use snow::{
 };
 pub use weather::{
     sky_edge_pixels, SKY_AA_OFFSETS,
-    aces_filmic, albedo_to_linear, decode_display, encode_display, SurfaceLighting, WeatherPreset,
-    WorldWeather,
+    aces_filmic, albedo_to_linear, decode_display, encode_display, ReflectionSky, SurfaceLighting,
+    WeatherPreset, WorldWeather,
 };
 
 #[cfg(test)]
