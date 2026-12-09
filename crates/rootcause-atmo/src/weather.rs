@@ -4,7 +4,10 @@
 //! aerial perspective haze, fog whiteout extinction, wind-driven water capillary roughness,
 //! ground wetness, and conifer canopy snow load from a single deterministic `WorldWeather` state.
 
-use crate::atmosphere::{henyey_greenstein, ray_sphere, sky_state, SkyState, EARTH_RADIUS_KM};
+use crate::atmosphere::{
+    henyey_greenstein, mie_phase, ray_sphere, rayleigh_phase, sky_state, SkyState, EARTH_RADIUS_KM,
+    VIEW_ALTITUDE_KM,
+};
 use glam::Vec3;
 use rootcause_core::fbm3;
 use serde::{Deserialize, Serialize};
@@ -334,6 +337,7 @@ pub fn decode_display(c: [f32; 3]) -> Vec3 {
 /// Physically based lighting for opaque surfaces under a `WorldWeather`, in exposed linear
 /// radiance units (what `encode_display` takes). Built from the same atmosphere and cloud layers
 /// as the sky, so terrain lighting, sky colour and cloud shadows agree.
+#[derive(Debug, Clone)]
 pub struct SurfaceLighting {
     /// Direction toward the sun (Z-up).
     pub sun_dir: Vec3,
@@ -478,6 +482,167 @@ type ReflectionCache = Vec<(ReflectionKey, Arc<ReflectionSky>)>;
 fn reflection_cache() -> &'static Mutex<ReflectionCache> {
     static C: OnceLock<Mutex<ReflectionCache>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Clear-air baseline for legacy `fog_density` (`Fair` preset); only density above this adds
+/// boundary-layer liquid water mist on top of the physical Rayleigh/Mie atmosphere.
+const CLEAR_FOG_BASELINE: f32 = 0.00042;
+/// Maximum range (metres) of the local cloud-shadowed aerial perspective march; rays beyond this
+/// (extended ground horizon) continue through curved-Earth `BaseLuts::integrate`.
+const AERIAL_LOCAL_MAX_M: f32 = 8000.0;
+
+/// Precomputed per-frame parameters for physical LUT aerial perspective and volumetric light
+/// shafts traced through [`SurfaceLighting::cloud_shadow`].
+#[derive(Debug, Clone, Copy)]
+pub struct AerialPerspective {
+    scat_r0: Vec3,
+    scat_m0: f32,
+    ext_m0: f32,
+    inv_h_r_km: f32,
+    inv_h_m_km: f32,
+    mie_g: f32,
+    sun_dir: Vec3,
+    sun_slope_x: f32,
+    sun_slope_y: f32,
+    t_sun_exposed: Vec3,
+    ms_exposed: Vec3,
+    extra_fog_per_km: f32,
+    inv_fog_h_m: f32,
+    dust_per_km: f32,
+    dust_tint: Vec3,
+    fog_light: f32,
+    exposure: f32,
+    mean_cloud_t: f32,
+    has_cloud_shadows: bool,
+}
+
+impl AerialPerspective {
+    /// Add low-altitude ground dust/aerosol (e.g. arid desert haze) on top of the atmosphere.
+    #[inline]
+    #[must_use]
+    pub fn with_ground_dust(mut self, density_per_km: f32, tint: Vec3) -> Self {
+        self.dust_per_km = density_per_km.max(0.0);
+        self.dust_tint = tint.max(Vec3::ZERO);
+        self
+    }
+
+    /// Evaluate `(inscatter_exposed, rgb_transmittance)` along a ray from `cam_pos` (world metres)
+    /// along `rd` for `dist_m` metres, tracing direct-sun Mie shafts through `lighting.cloud_shadow`.
+    #[must_use]
+    pub fn eval(
+        &self,
+        cam_pos: Vec3,
+        rd: Vec3,
+        dist_m: f32,
+        ground_z_m: f32,
+        sky: &SkyState,
+        lighting: &SurfaceLighting,
+    ) -> (Vec3, Vec3) {
+        if dist_m <= 0.0 || !dist_m.is_finite() {
+            return (Vec3::ZERO, Vec3::ONE);
+        }
+        let dir = rd.normalize_or(Vec3::X);
+        let cos_t = dir.dot(self.sun_dir).clamp(-1.0, 1.0);
+        let ph_r = rayleigh_phase(cos_t);
+        let ph_m = mie_phase(cos_t, self.mie_g);
+        let ph_mist = mie_phase(cos_t, 0.65);
+
+        let local_m = dist_m.min(AERIAL_LOCAL_MAX_M);
+        let steps = if self.has_cloud_shadows && local_m > 30.0 {
+            8usize
+        } else if (self.extra_fog_per_km + self.dust_per_km) > 1e-4 && local_m > 20.0 {
+            4usize
+        } else {
+            1usize
+        };
+        let step_m = local_m / steps as f32;
+        let dt_km = step_m * 1e-3;
+        let jitter = if steps > 1 {
+            ((dir.x * 1298.98 + dir.y * 7823.3 + dir.z * 3771.9).sin() * 43758.547)
+                .fract()
+                .abs()
+        } else {
+            0.5
+        };
+        let mist_fill = if self.extra_fog_per_km > 0.0 {
+            sky.fog_radiance(dir) * (self.fog_light * self.exposure)
+        } else {
+            Vec3::ZERO
+        };
+
+        let mut trans = Vec3::ONE;
+        let mut lum = Vec3::ZERO;
+        for s in 0..steps {
+            let t_m = (s as f32 + jitter) * step_m;
+            let p = cam_pos + dir * t_m;
+            let h_m = (p.z - ground_z_m).max(0.0);
+            let h_km = (VIEW_ALTITUDE_KM + h_m * 1e-3).max(0.0);
+            let rd_h = (-h_km * self.inv_h_r_km).exp();
+            let md_h = (-h_km * self.inv_h_m_km).exp();
+            let scat_r = self.scat_r0 * rd_h;
+            let scat_m = self.scat_m0 * md_h;
+            let ext_air = scat_r + Vec3::splat(self.ext_m0 * md_h);
+
+            let c_sh = if self.has_cloud_shadows {
+                let xg = p.x - h_m * self.sun_slope_x;
+                let yg = p.y - h_m * self.sun_slope_y;
+                lighting.cloud_shadow(xg, yg)
+            } else {
+                self.mean_cloud_t
+            };
+
+            let mut s_lum = (scat_r * ph_r + Vec3::splat(scat_m * ph_m)) * (self.t_sun_exposed * c_sh)
+                + (scat_r + Vec3::splat(scat_m)) * self.ms_exposed;
+            let mut ext = ext_air;
+
+            if self.extra_fog_per_km > 0.0 {
+                let mist_sigma =
+                    self.extra_fog_per_km * (0.45 + 0.55 * (-h_m * self.inv_fog_h_m).exp());
+                ext += Vec3::splat(mist_sigma);
+                s_lum += Vec3::splat(mist_sigma)
+                    * (mist_fill + self.t_sun_exposed * (0.28 * ph_mist * c_sh));
+            }
+            if self.dust_per_km > 0.0 {
+                let dust_sigma = self.dust_per_km * (-h_m * (1.0 / 150.0)).exp();
+                ext += Vec3::splat(dust_sigma);
+                s_lum += self.dust_tint * (dust_sigma * (0.85 + 0.25 * ph_mist * c_sh));
+            }
+
+            let step_t = (-ext * dt_km).exp();
+            let inv_ext = Vec3::ONE / ext.max(Vec3::splat(1e-9));
+            lum += trans * (s_lum - s_lum * step_t) * inv_ext;
+            trans *= step_t;
+        }
+
+        // Rays beyond the local shadowed range (e.g. extended horizon ground plane) continue
+        // through the curved-Earth atmosphere LUTs so distant ground dissolves seamlessly into sky.
+        if dist_m > AERIAL_LOCAL_MAX_M {
+            let far_km = ((dist_m - AERIAL_LOCAL_MAX_M) * 1e-3).min(120.0);
+            let ro_far = SkyState::view_origin() + dir * (AERIAL_LOCAL_MAX_M * 1e-3);
+            let (l_far, t_far, _) = sky.luts.integrate(ro_far, dir, self.sun_dir, far_km, 8);
+            lum += trans * (l_far * (self.fog_light * self.exposure));
+            trans *= t_far;
+        }
+
+        (lum, trans)
+    }
+
+    /// Composite physical aerial perspective and light shafts onto exposed linear radiance `surface_lin`.
+    #[inline]
+    #[must_use]
+    pub fn apply(
+        &self,
+        surface_lin: Vec3,
+        cam_pos: Vec3,
+        rd: Vec3,
+        dist_m: f32,
+        ground_z_m: f32,
+        sky: &SkyState,
+        lighting: &SurfaceLighting,
+    ) -> Vec3 {
+        let (inscatter, trans) = self.eval(cam_pos, rd, dist_m, ground_z_m, sky, lighting);
+        surface_lin * trans + inscatter
+    }
 }
 
 /// Ground cloud-shadow grid: half extent and resolution (125 m cells).
@@ -1436,15 +1601,22 @@ impl WorldWeather {
         self.evaluate_sky_rgb_with(&self.sky(), rd)
     }
 
-    /// `evaluate_sky_rgb` with a sky state fetched once by the caller (per-pixel loops).
-    pub fn evaluate_sky_rgb_with(&self, sky: &SkyState, rd: Vec3) -> [f32; 3] {
+    /// Unclamped exposed linear HDR sky radiance along `rd` (Z-up), including the solar disk,
+    /// clouds, lens glare, and below-horizon ground haze.
+    #[must_use]
+    pub fn evaluate_sky_linear_with(&self, sky: &SkyState, rd: Vec3) -> Vec3 {
         let d = rd.normalize_or(Vec3::X);
         let l = if d.z < 0.0 {
             self.below_horizon_radiance(sky, d)
         } else {
             self.sky_radiance_with(sky, d, true)
         };
-        encode_display((l + self.sun_glare(sky, d)) * self.exposure)
+        (l + self.sun_glare(sky, d)) * self.exposure
+    }
+
+    /// `evaluate_sky_rgb` with a sky state fetched once by the caller (per-pixel loops).
+    pub fn evaluate_sky_rgb_with(&self, sky: &SkyState, rd: Vec3) -> [f32; 3] {
+        encode_display(self.evaluate_sky_linear_with(sky, rd))
     }
 
     /// Radiance along a ray that leaves the modelled world below the horizon: the air down to the
@@ -1678,6 +1850,36 @@ impl WorldWeather {
         self.sky_horizon_rgb = encode_display(clear_horizon * (self.fog_light * self.exposure));
         let sun = encode_display(sky.sun_transmittance_view * (self.exposure / PI));
         self.sun_rgb = [sun[0].min(1.3), sun[1].min(1.3), sun[2].min(1.3)];
+    }
+
+    /// Precompute per-frame parameters for physical LUT aerial perspective and volumetric light
+    /// shafts traced through [`SurfaceLighting::cloud_shadow`].
+    #[must_use]
+    pub fn aerial_perspective(&self, sky: &SkyState, lighting: &SurfaceLighting) -> AerialPerspective {
+        let p = &sky.luts.params;
+        let sun = sky.sun_dir;
+        let inv_sz = 1.0 / sun.z.max(0.15);
+        AerialPerspective {
+            scat_r0: p.rayleigh_scattering,
+            scat_m0: p.mie_scattering,
+            ext_m0: p.mie_scattering + p.mie_absorption,
+            inv_h_r_km: 1.0 / p.rayleigh_scale_height_km.max(0.1),
+            inv_h_m_km: 1.0 / p.mie_scale_height_km.max(0.1),
+            mie_g: p.mie_g,
+            sun_dir: sun,
+            sun_slope_x: sun.x * inv_sz,
+            sun_slope_y: sun.y * inv_sz,
+            t_sun_exposed: sky.sun_transmittance_view * self.exposure,
+            ms_exposed: sky.ms_view * (self.fog_light * self.exposure),
+            extra_fog_per_km: (self.fog_density - CLEAR_FOG_BASELINE).max(0.0) * 1000.0,
+            inv_fog_h_m: 1.0 / self.fog_height_m.max(20.0),
+            dust_per_km: 0.0,
+            dust_tint: Vec3::ZERO,
+            fog_light: self.fog_light,
+            exposure: self.exposure,
+            mean_cloud_t: lighting.mean_cloud_transmittance,
+            has_cloud_shadows: lighting.shadow_res > 0 && sun.z > 0.0,
+        }
     }
 
     /// Compute exponential aerial perspective & height-fog blend factor `[0..1]` at distance `dist_m`.
@@ -2170,5 +2372,95 @@ mod tests {
             max <= median * 2.0,
             "reflection timelapse popped: diffs={diffs:?} (median={median:.5}, max={max:.5})"
         );
+    }
+
+    #[test]
+    fn aerial_perspective_shifts_distant_surfaces_blue_and_matches_lut() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        w.cloud_cover = 0.0;
+        w.mid_cloud_cover = 0.0;
+        w.high_cloud_cover = 0.0;
+        w.haze = 1.0;
+        w.refresh_physical_sky();
+        let sky = w.sky();
+        let lt = w.surface_lighting();
+        let ap = w.aerial_perspective(&sky, &lt);
+
+        // Looking perpendicular to the sun at 2 km: Rayleigh scatters blue more than red.
+        let away = Vec3::new(-sky.sun_dir.y, sky.sun_dir.x, 0.02).normalize();
+        let (l_near, t_near) = ap.eval(Vec3::new(0.0, 0.0, 20.0), away, 500.0, 0.0, &sky, &lt);
+        let (l_far, t_far) = ap.eval(Vec3::new(0.0, 0.0, 20.0), away, 3000.0, 0.0, &sky, &lt);
+        assert!(t_far.z < t_far.y && t_far.y < t_far.x, "blue must attenuate faster: {t_far:?}");
+        assert!(t_far.z < t_near.z && l_far.z > l_near.z, "haze must grow with distance");
+        assert!(l_far.z > l_far.x, "away-from-sun inscatter should be blue-tinted: {l_far:?}");
+
+        // Clear sky inscatter and transmittance at 3 km should match SkyState::aerial_perspective.
+        let (lut_l, lut_t) = sky.aerial_perspective(away, 3.0);
+        let lut_l_exp = lut_l * (w.fog_light * w.exposure);
+        for c in 0..3 {
+            assert!(
+                (t_far[c] - lut_t[c]).abs() < 0.02,
+                "transmittance mismatch ch {c}: ap={} lut={}",
+                t_far[c],
+                lut_t[c]
+            );
+            let rel = (l_far[c] - lut_l_exp[c]).abs() / lut_l_exp[c].max(1e-4);
+            assert!(
+                rel < 0.15,
+                "inscatter mismatch ch {c}: ap={} lut={}",
+                l_far[c],
+                lut_l_exp[c]
+            );
+        }
+    }
+
+    #[test]
+    fn aerial_perspective_light_shafts_brighten_sunlit_gaps_over_cloud_shadows() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        w.haze = 1.5;
+        w.cloud_cover = 0.0;
+        w.mid_cloud_cover = 0.0;
+        w.high_cloud_cover = 0.0;
+        w.refresh_physical_sky();
+        let sky = w.sky();
+        let base_lt = w.surface_lighting();
+
+        // Build two synthetic shadow grids: one fully sunlit, one fully shadowed.
+        let mut sunlit = (*base_lt).clone();
+        sunlit.shadow_res = 9;
+        sunlit.shadow = vec![1.0; 81];
+        let mut shadowed = (*base_lt).clone();
+        shadowed.shadow_res = 9;
+        shadowed.shadow = vec![0.05; 81];
+
+        let toward = Vec3::new(sky.sun_dir.x, sky.sun_dir.y, 0.15).normalize();
+        let ap_lit = w.aerial_perspective(&sky, &sunlit);
+        let ap_sh = w.aerial_perspective(&sky, &shadowed);
+        let (l_lit, _) = ap_lit.eval(Vec3::new(0.0, 0.0, 20.0), toward, 2000.0, 0.0, &sky, &sunlit);
+        let (l_sh, _) = ap_sh.eval(Vec3::new(0.0, 0.0, 20.0), toward, 2000.0, 0.0, &sky, &shadowed);
+        assert!(
+            luminance(l_lit) > luminance(l_sh) * 1.4,
+            "sunlit shaft must glow brighter than shadowed air: lit={l_lit:?}, sh={l_sh:?}"
+        );
+    }
+
+    #[test]
+    fn aerial_perspective_preserves_fog_whiteout_and_twilight() {
+        let fog = WorldWeather::from_preset(WeatherPreset::FogWhiteout, 42);
+        let sky = fog.sky();
+        let lt = fog.surface_lighting();
+        let ap = fog.aerial_perspective(&sky, &lt);
+        let (l, t) = ap.eval(Vec3::new(0.0, 0.0, 16.0), Vec3::X, 400.0, 0.0, &sky, &lt);
+        assert!(t.max_element() < 0.08, "FogWhiteout at 400 m should strongly attenuate: {t:?}");
+        assert!(l.min_element() > 0.01 && l.is_finite(), "FogWhiteout mist should be luminous: {l:?}");
+
+        let mut dusk = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        dusk.sun_elev_deg = -2.5;
+        dusk.refresh_physical_sky();
+        let dsky = dusk.sky();
+        let dlt = dusk.surface_lighting();
+        let dap = dusk.aerial_perspective(&dsky, &dlt);
+        let (dl, dt) = dap.eval(Vec3::new(0.0, 0.0, 20.0), Vec3::X, 2000.0, 0.0, &dsky, &dlt);
+        assert!(dl.is_finite() && dl.min_element() >= 0.0 && dt.min_element() > 0.8);
     }
 }

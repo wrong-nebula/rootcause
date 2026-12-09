@@ -9,8 +9,9 @@ use crate::{encode_rcsi_instances, encode_rgba_png, PrebakedTerrainPbr};
 use glam::{Vec2, Vec3};
 use std::f32::consts::PI;
 use rootcause_atmo::{
-    aces_filmic, albedo_to_linear, decode_display, encode_display, sky_edge_pixels, SkyState, SurfaceLighting,
-    WeatherPreset, WorldWeather, SKY_AA_OFFSETS,
+    aces_filmic, albedo_to_linear, apply_hdr_bloom, decode_display, film_grain_delta,
+    sky_edge_pixels, AerialPerspective, BloomParams, SkyState, SurfaceLighting, WeatherPreset,
+    WorldWeather, DEFAULT_FILM_GRAIN, SKY_AA_OFFSETS, SUN_ANGULAR_RADIUS,
 };
 use rootcause_core::{
     fbm3, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
@@ -2039,6 +2040,11 @@ fn raymarch_infinite(
     None
 }
 
+/// Physical soft sun shadow on terrain from the finite solar disk (`SUN_ANGULAR_RADIUS`).
+///
+/// Tracks the minimum visible fraction of the circular solar disk above surrounding ridges along
+/// the sun ray: crisp shadows near occluders, physically widening penumbra with distance, and
+/// full umbra (`0.0`) behind mountains and dune crests.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn terrain_sun_shadow_inf(
@@ -2051,12 +2057,18 @@ fn terrain_sun_shadow_inf(
     p: Vec3,
     sun: Vec3,
     include_canopy: bool,
+    jitter: f32,
     seed: u64,
     is_fjord: bool,
 ) -> f32 {
-    let mut t = 3.2f32;
-    let mut occ = 0.0f32;
-    let max_i = if profile.biome == WwfBiome::Desert { 14 } else { 9 };
+    if sun.z <= 0.0 {
+        return 0.0;
+    }
+    let cos_el = (1.0 - sun.z * sun.z).max(0.0).sqrt().max(0.05);
+    let inv_disk = cos_el / SUN_ANGULAR_RADIUS;
+    let mut t = 2.4 * (0.82 + 0.36 * jitter);
+    let mut min_vis = 1.0f32;
+    let max_i = if profile.biome == WwfBiome::Desert { 17 } else { 13 };
     for _ in 0..max_i {
         let q = p + sun * t;
         let mut hz = sample_infinite_height(
@@ -2067,15 +2079,110 @@ fn terrain_sun_shadow_inf(
                 eval_aerial_canopy_relief(profile, highway, weather, q.x, q.y, hz, 12.0, water_z, seed);
             hz += ch;
         }
-        if hz > q.z {
-            occ = occ.max(((hz - q.z) / (t * 0.14)).clamp(0.0, 1.0));
-            if occ > 0.94 {
-                break;
+        let u = (hz - q.z) * inv_disk / t;
+        if u > -1.0 {
+            let vis = 1.0 - smoothstep(-1.0, 1.0, u);
+            min_vis = min_vis.min(vis);
+            if min_vis <= 0.005 {
+                return 0.0;
             }
         }
-        t *= 1.48;
+        t *= 1.44;
     }
-    1.0 - occ * 0.72
+    min_vis
+}
+
+/// World-space horizon-based ambient occlusion (cosine-weighted upper-hemisphere visibility above
+/// the macro tangent plane) sampled across 4 rotated azimuths and 3 exponential radii.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn terrain_horizon_ao(
+    profile: &BiomeProfile,
+    desert_erg: Option<&DirectedDesertErg>,
+    highway: &BiomeHighway,
+    hf: &HeightField,
+    water_z: Option<f32>,
+    p: Vec3,
+    nrm_geo: Vec3,
+    dist_m: f32,
+    rot_rad: f32,
+    seed: u64,
+    is_fjord: bool,
+) -> f32 {
+    let scale = 1.0 + dist_m * 0.0008;
+    let radii = [6.0 * scale, 22.0 * scale, 72.0 * scale];
+    let mut vis_sum = 0.0f32;
+    for k in 0..4usize {
+        let ang = rot_rad + (k as f32) * std::f32::consts::FRAC_PI_2;
+        let (sa, ca) = ang.sin_cos();
+        let mut max_sin = 0.0f32;
+        for r in radii {
+            let dx = ca * r;
+            let dy = sa * r;
+            let hz = sample_infinite_height(
+                profile,
+                desert_erg,
+                highway,
+                hf,
+                water_z,
+                p.x + dx,
+                p.y + dy,
+                seed,
+                is_fjord,
+            );
+            let v = Vec3::new(dx, dy, hz - p.z);
+            let sin_a = (v.dot(nrm_geo) / v.length().max(1e-4)).clamp(0.0, 1.0);
+            max_sin = max_sin.max(sin_a);
+        }
+        vis_sum += 1.0 - max_sin * max_sin;
+    }
+    (vis_sum * 0.25).clamp(0.28, 1.0)
+}
+
+/// Energy-conserving physically based terrain BRDF: Lambert diffuse + height-correlated Smith GGX
+/// direct-sun specular + rough grazing Fresnel sky sheen, modulated by horizon-based `sky_ao`.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn terrain_pbr_radiance(
+    alb_lin: Vec3,
+    rough: f32,
+    nrm: Vec3,
+    view: Vec3,
+    sun: Vec3,
+    rd: Vec3,
+    e_sun: Vec3,
+    shadow: f32,
+    lighting: &SurfaceLighting,
+    sky_ao: f32,
+) -> Vec3 {
+    const F0: f32 = 0.04;
+    let r = rough.clamp(0.18, 0.98);
+    let alpha = (r * r).max(0.032);
+    let a2 = alpha * alpha;
+    let ndv = nrm.dot(view).clamp(1e-3, 1.0);
+    let ndl = nrm.dot(sun).max(0.0);
+
+    let (diff_sun, spec_sun) = if ndl > 0.0 && shadow > 0.0 {
+        let half_v = (sun + view).normalize_or(nrm);
+        let ndh = nrm.dot(half_v).max(0.0);
+        let vdh = view.dot(half_v).max(0.0);
+        let denom = ndh * ndh * (a2 - 1.0) + 1.0;
+        let d = a2 / (PI * denom * denom);
+        let vis_v = ndl * (ndv * ndv * (1.0 - a2) + a2).sqrt();
+        let vis_l = ndv * (ndl * ndl * (1.0 - a2) + a2).sqrt();
+        let vis = 0.5 / (vis_v + vis_l).max(1e-5);
+        let f = F0 + (1.0 - F0) * (1.0 - vdh).powi(5);
+        let sun_e = e_sun * (ndl * shadow);
+        (alb_lin * (sun_e * ((1.0 - f) / PI)), sun_e * (f * d * vis))
+    } else {
+        (Vec3::ZERO, Vec3::ZERO)
+    };
+
+    let f_env = F0 + ((1.0 - r).max(F0) - F0) * (1.0 - ndv).powi(5);
+    let diff_sky = alb_lin * (lighting.sky_irradiance(nrm) * (sky_ao * (1.0 - f_env) / PI));
+    let refl_n = (rd - nrm * (2.0 * rd.dot(nrm))).normalize_or(Vec3::Z);
+    let spec_sky = lighting.sky_irradiance(refl_n) * (f_env * sky_ao / PI);
+    diff_sun + spec_sun + diff_sky + spec_sky
 }
 
 /// Transmittance of the weather's cloud layers toward the sun at ground point `(wx, wy)`:
@@ -2110,6 +2217,9 @@ fn render_terrain_and_water_pass(
     let sky = weather.sky();
     let lighting = weather.surface_lighting();
     let lighting = lighting.as_ref();
+    let aerial = scene_aerial(weather, &sky, lighting, false);
+    let desert_dust = matches!(profile.biome, WwfBiome::Desert) && weather.preset == WeatherPreset::Fair;
+    let aerial_ter = scene_aerial(weather, &sky, lighting, desert_dust);
     let refl_sky = water_z.map(|_| weather.reflection_sky());
     let refl_sky = refl_sky.as_deref();
     let aspect = width as f32 / height as f32;
@@ -2246,8 +2356,8 @@ fn render_terrain_and_water_pass(
                         };
                         let ndl = rn.dot(sun).max(0.0) * cloud_ground_shadow(lighting, rp.x, rp.y);
                         let lit = lighting.lambert(albedo_to_linear(base_m), rn, ndl, 1.0);
-                        let rfog = weather.aerial_fog_factor(rt + tw * 0.35, (rp.z - wl).max(0.0));
-                        let m_lin = lit.lerp(decode_display(weather.fog_rgb_with(&sky, rd)), rfog);
+                        let refl_ray = Vec3::new(refl_dir.x, refl_dir.y, refl_dir.z.max(0.005)).normalize();
+                        let m_lin = aerial.apply(lit, wp, refl_ray, rt + tw * 0.35, wl, &sky, lighting);
                         // Wind ripples blur the mirror image toward the sky it also reflects.
                         refl_lin = m_lin.lerp(refl_lin, (w_rough * 1.4).clamp(0.14, 0.62));
                     }
@@ -2290,10 +2400,8 @@ fn render_terrain_and_water_pass(
                 } else {
                     Vec3::ZERO
                 };
-                let col = encode_display(body_lin * (1.0 - fresnel) + refl_lin * fresnel + spec);
-
-                let fog = weather.aerial_fog_factor(tw, 0.0);
-                c_row[px] = lerp3(col, weather.fog_rgb_with(&sky, rd), fog);
+                let water_lin = body_lin * (1.0 - fresnel) + refl_lin * fresnel + spec;
+                c_row[px] = aerial.apply(water_lin, cam.pos, rd, tw, wl, &sky, lighting).to_array();
                 // Convert ray distance `tw` to forward camera-space depth `z` so 3D triangle rasterizer Z-tests cleanly!
                 d_row[px] = (wp - cam.pos).dot(cam.forward);
             } else if let Some((tt, hp)) = t_hit_ter {
@@ -2324,7 +2432,8 @@ fn render_terrain_and_water_pass(
                 let slope_rad = nrm.z.clamp(0.0, 1.0).acos();
                 let h_norm = ((base_z - stats.min_z_m) / relief).clamp(0.0, 1.0);
 
-                let (mut alb, _rough, snow_amt, mnxy, glint, brink_plume) = if is_fjord_mode {
+                let nrm_geo = nrm;
+                let (mut alb, rough, snow_amt, mnxy, glint, brink_plume) = if is_fjord_mode {
                     let (d, cid, dx, dy) = voronoi_crown(hp.x / 10.5, hp.y / 10.5, seed ^ 0xF107);
                     let leaf_n = fbm2(hp.x * 0.35, hp.y * 0.35, 3, seed ^ 0xF108);
                     let canopy_bump = (1.0 - (d / 0.72).clamp(0.0, 1.0)).powf(0.8);
@@ -2425,6 +2534,7 @@ fn render_terrain_and_water_pass(
                 }
 
                 let ndl = nrm.dot(sun).max(0.0);
+                let ign = (52.982_918 * (0.067_110_56 * px as f32 + 0.005_837_15 * py as f32).fract()).fract();
                 let sh_ter = terrain_sun_shadow_inf(
                     profile,
                     desert_erg,
@@ -2432,9 +2542,23 @@ fn render_terrain_and_water_pass(
                     weather,
                     hf,
                     water_z,
-                    hp + nrm * 0.7,
+                    hp + nrm_geo * (0.35 + eps * 0.15),
                     sun,
                     include_canopy,
+                    ign,
+                    seed,
+                    is_fjord_mode,
+                );
+                let sky_ao = terrain_horizon_ao(
+                    profile,
+                    desert_erg,
+                    highway,
+                    hf,
+                    water_z,
+                    hp,
+                    nrm_geo,
+                    tt,
+                    ign * std::f32::consts::FRAC_PI_2,
                     seed,
                     is_fjord_mode,
                 );
@@ -2475,66 +2599,50 @@ fn render_terrain_and_water_pass(
                     0.0
                 };
 
-                // Linear light: Lambert under the physical sun and sky (clouds included), plus the
-                // desert's warm trough bounce and its specular glints / backlit plume.
+                // Linear light: physically based Lambert + GGX rough specular + grazing sky sheen
+                // with horizon-based AO, plus the desert's warm trough bounce and glints / plume.
                 let alb_lin = albedo_to_linear(alb);
                 let e_sun = lighting.sun_irradiance;
-                let lin = lighting.lambert(alb_lin, nrm, ndl * shadow, 1.0)
+                let lin = terrain_pbr_radiance(alb_lin, rough, nrm, view, sun, rd, e_sun, shadow, lighting, sky_ao)
                     + alb_lin * e_sun * Vec3::new(1.0, 0.68, 0.38) * (desert_bounce / PI)
                     + e_sun * ((glint_spec + plume_glow) * 0.35);
-                let col = encode_display(lin);
 
-                let fog = weather.aerial_fog_factor(tt, (hp.z - stats.min_z_m).max(0.0));
-                let fog_col = fog_rgb(
-                    weather,
-                    &sky,
-                    rd,
-                    matches!(profile.biome, WwfBiome::Desert) && weather.preset == WeatherPreset::Fair,
-                );
-                let mut final_c = lerp3(col, fog_col, fog);
-                // Subtle volumetric cloud-gap crepuscular sun shafts (Mie forward scatter through cloud breaks!)
-                if !is_fjord_mode
-                    && weather.cloud_cover >= 0.42
-                    && weather.sun_strength >= 0.52
-                    && tt > 45.0
-                {
-                    let cos_s = rd.dot(sun).clamp(-1.0, 1.0);
-                    let g = 0.58f32;
-                    let phase = ((1.0 - g * g)
-                        / (1.0 + g * g - 2.0 * g * cos_s).max(0.08).powf(1.5))
-                        .clamp(0.0, 2.2)
-                        * 0.28;
-                    let mut shaft_lit = 0.0f32;
-                    let max_s = tt.min(820.0);
-                    for k in 0..4 {
-                        let frac = 0.20 + k as f32 * 0.21;
-                        let sp = cam.pos + rd * (max_s * frac);
-                        shaft_lit += (cloud_ground_shadow(lighting, sp.x, sp.y) - 0.30).max(0.0);
-                    }
-                    let shaft = (shaft_lit * 0.25)
-                        * phase
-                        * smoothstep(45.0, 320.0, tt)
-                        * weather.sun_strength
-                        * 0.14;
-                    if shaft > 1e-4 {
-                        for c in 0..3 {
-                            final_c[c] = (final_c[c] + weather.sun_rgb[c] * shaft).clamp(0.0, 1.25);
-                        }
-                    }
-                }
-                c_row[px] = final_c;
+                let final_lin = aerial_ter.apply(lin, cam.pos, rd, tt, stats.min_z_m, &sky, lighting);
+                c_row[px] = final_lin.to_array();
                 d_row[px] = (hp - cam.pos).dot(cam.forward);
             } else if rd.z < 0.0 && !is_fjord_mode {
                 // Beyond the modelled terrain: continue it as a plane of the biome's ground at its
-                // lowest height, under the same light and fog, so the world edge does not show.
+                // lowest height, under the same cloud shadows and physical aerial perspective, so
+                // the world edge dissolves seamlessly into the sky.
                 let t_g = (cam.pos.z - stats.min_z_m).max(1.0) / -rd.z;
-                let g = albedo_to_linear(profile.ground_primary_rgb);
-                let lit = lighting.lambert(g, Vec3::Z, sun.z.max(0.0) * lighting.mean_cloud_transmittance, 1.0);
-                let fog = weather.aerial_fog_factor(t_g, 0.0);
-                c_row[px] = lerp3(encode_display(lit), fog_rgb(weather, &sky, rd, false), fog);
+                let gp = cam.pos + rd * t_g;
+                let far_alb = lerp3(profile.ground_primary_rgb, profile.ground_secondary_rgb, 0.45);
+                let alb = if t_g < 10_000.0 {
+                    let (s_alb, ..) = eval_biome_surface_rgb_rough(
+                        profile,
+                        desert_erg,
+                        highway,
+                        weather,
+                        gp.x,
+                        gp.y,
+                        stats.min_z_m,
+                        t_g,
+                        0.0,
+                        water_z,
+                        0.15,
+                        seed,
+                    );
+                    lerp3(s_alb, far_alb, smoothstep(2500.0, 9000.0, t_g))
+                } else {
+                    far_alb
+                };
+                let g = albedo_to_linear(alb);
+                let c_sh = cloud_ground_shadow(lighting, gp.x, gp.y);
+                let lit = lighting.lambert(g, Vec3::Z, sun.z.max(0.0) * c_sh, 1.0);
+                c_row[px] = aerial_ter.apply(lit, cam.pos, rd, t_g, stats.min_z_m, &sky, lighting).to_array();
                 d_row[px] = cam.max_dist;
             } else {
-                c_row[px] = weather.evaluate_sky_rgb_with(&sky, rd);
+                c_row[px] = weather.evaluate_sky_linear_with(&sky, rd).to_array();
                 d_row[px] = cam.max_dist;
             }
         }
@@ -2608,18 +2716,24 @@ fn antialias_sky_edges(
             depth_buf[i] >= cam.max_dist && (is_fjord_mode || ray(x, y).z >= 0.0)
         })
         .collect();
-    let value: Vec<f32> = color_buf.iter().map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
+    let value: Vec<f32> = color_buf
+        .iter()
+        .map(|&c| {
+            let t = aces_filmic(c);
+            (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).max(0.0).powf(1.0 / 2.2)
+        })
+        .collect();
     let picked = sky_edge_pixels(width, height, &value, &is_sky, EDGE_THRESHOLD);
     if picked.is_empty() {
         return;
     }
     let resample = |i: usize, c: [f32; 3]| {
         let (x, y) = centre(i);
-        let mut acc = decode_display(c);
+        let mut acc = Vec3::from_array(c);
         for (ox, oy) in SKY_AA_OFFSETS {
-            acc += decode_display(weather.evaluate_sky_rgb_with(sky, ray(x + ox, y + oy)));
+            acc += weather.evaluate_sky_linear_with(sky, ray(x + ox, y + oy));
         }
-        encode_display(acc / 5.0)
+        (acc / 5.0).to_array()
     };
     #[cfg(not(target_arch = "wasm32"))]
     let results: Vec<(usize, [f32; 3])> = {
@@ -2773,6 +2887,7 @@ fn rasterize_3d_flora_instance(
     let ground_lin = albedo_to_linear(ground_bounce_rgb);
     let sky = weather.sky();
     let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
+    let aerial = scene_aerial(weather, &sky, lighting, desert_fog_tint);
     let w_f = (width - 1) as f32;
     let h_f = (height - 1) as f32;
     let z_near = 0.28f32;
@@ -2965,17 +3080,18 @@ fn rasterize_3d_flora_instance(
                                 let snow = lighting.lambert(Vec3::new(0.85, 0.88, 0.92), wn, ndl_wrap * sh, crown_ao);
                                 lin = lin.lerp(snow, sn);
                             }
-                            col = encode_display(lin);
+                            col = lin;
                         } else {
                             let ndl = wn.dot(sun).max(0.0);
                             let trunk_ao = 0.76 + 0.24 * rel_h;
                             let e = e_sun * (ndl * sh) + lighting.irradiance_over(wn, ground_lin) * trunk_ao;
-                            col = encode_display(alb_lin * (e / PI));
+                            col = alb_lin * (e / PI);
                         }
 
-                        let dist = wp.distance(cam.pos);
-                        let fog = weather.aerial_fog_factor(dist, (wp.z - pos.z).max(0.0));
-                        color_buf[idx] = lerp3(col, fog_rgb(weather, &sky, wp - cam.pos, desert_fog_tint), fog);
+                        let ray_w = wp - cam.pos;
+                        let dist = ray_w.length();
+                        let ray_dir = ray_w / dist.max(1e-4);
+                        color_buf[idx] = aerial.apply(col, cam.pos, ray_dir, dist, pos.z, &sky, lighting).to_array();
                         depth_buf[idx] = z;
                     }
                 }
@@ -4075,6 +4191,7 @@ fn render_smart_imposter_forest_pass(
     let ground_lin = albedo_to_linear(ground_bounce_rgb);
     let sky = weather.sky();
     let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
+    let aerial = scene_aerial(weather, &sky, lighting, desert_fog_tint);
     let visible_slice = visible.as_slice();
 
     let shade_band = |y0: usize, y1: usize, c_band: &mut [[f32; 3]], d_band: &mut [f32]| {
@@ -4181,16 +4298,16 @@ fn render_smart_imposter_forest_pass(
                             let snow = lighting.lambert(Vec3::new(0.82, 0.85, 0.90), wn, ndl_wrap * sh, crown_ao);
                             lin = lin.lerp(snow, sn);
                         }
-                        col = encode_display(lin);
+                        col = lin;
                     } else {
                         let ndl = wn.dot(sun).max(0.0);
                         let trunk_ao = 0.58 + 0.42 * hit.sky_vis;
                         let e = e_sun * (ndl * sh) + lighting.irradiance_over(wn, ground_lin) * trunk_ao;
-                        col = encode_display(alb_lin * (e / PI));
+                        col = alb_lin * (e / PI);
                     }
 
-                    let fog = weather.aerial_fog_factor(t_world, (wp.z - min_z_m).max(0.0));
-                    c_band[idx_local] = lerp3(col, fog_rgb(weather, &sky, wp - cam.pos, desert_fog_tint), fog);
+                    let ray_dir = (wp - cam.pos).normalize_or(Vec3::X);
+                    c_band[idx_local] = aerial.apply(col, cam.pos, ray_dir, t_world, min_z_m, &sky, lighting).to_array();
                     d_band[idx_local] = z_cam;
                 }
             }
@@ -4300,9 +4417,10 @@ fn apply_contact_ssao_and_bounced_gi(
                 if adz < gi_range {
                     let gw = 1.0 - smoothstep(gi_range * 0.25, gi_range, adz);
                     let cn = color_buf[nidx];
-                    gi_sum[0] += cn[0] * gw;
-                    gi_sum[1] += cn[1] * gw;
-                    gi_sum[2] += cn[2] * gw;
+                    // Soft-cap neighbor bounce energy so HDR specular spikes don't bleed halos into crevices.
+                    gi_sum[0] += cn[0].clamp(0.0, 2.0) * gw;
+                    gi_sum[1] += cn[1].clamp(0.0, 2.0) * gw;
+                    gi_sum[2] += cn[2].clamp(0.0, 2.0) * gw;
                     gi_w += gw;
                 }
             }
@@ -4310,18 +4428,19 @@ fn apply_contact_ssao_and_bounced_gi(
             let dist_fade = 1.0 - smoothstep(140.0, 540.0, z0);
             let ao_str = base_ao_str * (0.45 + 0.55 * dist_fade);
             let ao = (1.0 - (occ_sum / 8.0) * ao_str).clamp(0.48, 1.0);
+            let ao_lin = ao.powf(2.2);
 
             let gi_str = base_gi_str * dist_fade;
-            let luma0 = (0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2]).clamp(0.0, 1.2);
-            // Energy-conserving bounce room: dark shadowed crevices & trunks receive rich indirect
-            // color bleed while already-bright sunlit snow never blows out!
-            let gi_room = (1.0 - luma0 * 0.80).clamp(0.12, 0.95);
+            let luma0 = (0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2]).max(0.0);
+            // Energy-conserving bounce room in linear HDR: shadowed crevices receive rich indirect
+            // color bleed while bright highlights and specular glitter pass through unclamped.
+            let gi_room = 1.0 / (1.0 + luma0 * 1.4);
             let inv_gi = if gi_w > 1e-4 { 1.0 / gi_w } else { 0.0 };
 
             let mut res = [0.0f32; 3];
             for c in 0..3 {
                 let bounce = gi_sum[c] * inv_gi;
-                res[c] = (c0[c] * ao + bounce * (0.26 + 0.74 * c0[c]) * gi_str * gi_room).clamp(0.0, 1.28);
+                res[c] = (c0[c] * ao_lin + bounce * (0.20 + 0.80 * c0[c].min(1.0)) * gi_str * gi_room).max(0.0);
             }
             out_row[px] = res;
         }
@@ -4990,15 +5109,20 @@ impl MeshProto {
     }
 }
 
-/// Direction-dependent distance-fog colour from the physical sky, optionally tinted toward
-/// desert dust.
+/// Build per-frame physical LUT aerial perspective with cloud-shadow light shafts, optionally
+/// adding low-altitude Saharan/desert dust aerosol for arid fair-weather scenes.
 #[inline]
-fn fog_rgb(weather: &WorldWeather, sky: &SkyState, dir: Vec3, desert_tint: bool) -> [f32; 3] {
-    let base = weather.fog_rgb_with(sky, dir);
-    if desert_tint {
-        lerp3(base, [0.91, 0.85, 0.74], 0.52)
+fn scene_aerial(
+    weather: &WorldWeather,
+    sky: &SkyState,
+    lighting: &SurfaceLighting,
+    desert_dust: bool,
+) -> AerialPerspective {
+    let ap = weather.aerial_perspective(sky, lighting);
+    if desert_dust {
+        ap.with_ground_dust(0.14, decode_display([0.91, 0.85, 0.74]))
     } else {
-        base
+        ap
     }
 }
 
@@ -5013,18 +5137,26 @@ fn lens_vignette(px: usize, py: usize, w: usize, h: usize) -> f32 {
     1.0 - LENS_VIGNETTE * 0.5 * (nx * nx + ny * ny)
 }
 
-/// Linear RGB to display bytes through the shared ACES fit (desaturates bright saturated
-/// colours like Unreal's filmic tonemapper), then gamma 2.2.
+/// Linear HDR RGB to display bytes through the shared ACES fit (desaturates bright saturated
+/// colours like Unreal's filmic tonemapper), gamma 2.2, and subtle deterministic film grain.
 #[inline]
-fn filmic_tonemap_rgb_u8(lin: [f32; 3], vignette: f32, dst: &mut [u8]) {
-    let t = aces_filmic([lin[0] * vignette, lin[1] * vignette, lin[2] * vignette]);
+fn filmic_tonemap_rgb_u8(lin: Vec3, vignette: f32, px: usize, py: usize, dst: &mut [u8]) {
+    let t = aces_filmic((lin * vignette).to_array());
+    let g = [
+        t[0].max(0.0).powf(1.0 / 2.2),
+        t[1].max(0.0).powf(1.0 / 2.2),
+        t[2].max(0.0).powf(1.0 / 2.2),
+    ];
+    let luma = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
+    let grain = film_grain_delta(px, py, luma, DEFAULT_FILM_GRAIN);
     for c in 0..3 {
-        dst[c] = (t[c].powf(1.0 / 2.2) * 255.0 + 0.5) as u8;
+        dst[c] = ((g[c] + grain).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     }
 }
 
-/// Resolve an internal `(pw * ssaa) × (ph * ssaa)` buffer into `pw × ph` sRGB RGBA pixels using
-/// true linear-light `2×2` supersample averaging before the shared ACES filmic tonemap.
+/// Resolve an internal `(pw * ssaa) × (ph * ssaa)` linear HDR buffer into `pw × ph` sRGB RGBA
+/// pixels: `2×2` linear supersample box filter, energy-conserving multi-scale HDR bloom, lens
+/// vignette, ACES filmic tonemap, gamma 2.2, and subtle photographic grain.
 fn blit_ssaa_filmic(
     buf: &[[f32; 3]],
     src_w: usize,
@@ -5036,20 +5168,13 @@ fn blit_ssaa_filmic(
     panel_w: usize,
     panel_h: usize,
 ) {
+    let mut resolved = vec![Vec3::ZERO; panel_w * panel_h];
     if ssaa <= 1 {
         for py in 0..panel_h {
             let s_row = py * src_w;
-            let d_row = (dst_y0 + py) * dst_w + dst_x0;
+            let p_row = py * panel_w;
             for px in 0..panel_w {
-                let c = buf[s_row + px];
-                let off = (d_row + px) * 4;
-                let lin = [
-                    c[0].clamp(0.0, 1.45).powf(2.2) * 1.18,
-                    c[1].clamp(0.0, 1.45).powf(2.2) * 1.18,
-                    c[2].clamp(0.0, 1.45).powf(2.2) * 1.18,
-                ];
-                let v = lens_vignette(px, py, panel_w, panel_h);
-                filmic_tonemap_rgb_u8(lin, v, &mut dst_rgba[off..off + 3]);
+                resolved[p_row + px] = Vec3::from_array(buf[s_row + px]).max(Vec3::ZERO);
             }
         }
     } else {
@@ -5057,26 +5182,27 @@ fn blit_ssaa_filmic(
             let sy0 = py * 2;
             let r0 = sy0 * src_w;
             let r1 = (sy0 + 1) * src_w;
-            let d_row = (dst_y0 + py) * dst_w + dst_x0;
+            let p_row = py * panel_w;
             for px in 0..panel_w {
                 let sx0 = px * 2;
-                let c00 = buf[r0 + sx0];
-                let c10 = buf[r0 + sx0 + 1];
-                let c01 = buf[r1 + sx0];
-                let c11 = buf[r1 + sx0 + 1];
-                let off = (d_row + px) * 4;
-                let mut lin = [0.0f32; 3];
-                for ch in 0..3 {
-                    lin[ch] = 0.25
-                        * (c00[ch].clamp(0.0, 1.45).powf(2.2)
-                            + c10[ch].clamp(0.0, 1.45).powf(2.2)
-                            + c01[ch].clamp(0.0, 1.45).powf(2.2)
-                            + c11[ch].clamp(0.0, 1.45).powf(2.2))
-                        * 1.18;
-                }
-                let v = lens_vignette(px, py, panel_w, panel_h);
-                filmic_tonemap_rgb_u8(lin, v, &mut dst_rgba[off..off + 3]);
+                let c00 = Vec3::from_array(buf[r0 + sx0]).max(Vec3::ZERO);
+                let c10 = Vec3::from_array(buf[r0 + sx0 + 1]).max(Vec3::ZERO);
+                let c01 = Vec3::from_array(buf[r1 + sx0]).max(Vec3::ZERO);
+                let c11 = Vec3::from_array(buf[r1 + sx0 + 1]).max(Vec3::ZERO);
+                resolved[p_row + px] = (c00 + c10 + c01 + c11) * 0.25;
             }
+        }
+    }
+
+    apply_hdr_bloom(&mut resolved, panel_w, panel_h, BloomParams::default());
+
+    for py in 0..panel_h {
+        let p_row = py * panel_w;
+        let d_row = (dst_y0 + py) * dst_w + dst_x0;
+        for px in 0..panel_w {
+            let off = (d_row + px) * 4;
+            let v = lens_vignette(px, py, panel_w, panel_h);
+            filmic_tonemap_rgb_u8(resolved[p_row + px], v, px, py, &mut dst_rgba[off..off + 3]);
         }
     }
 }
@@ -5360,5 +5486,76 @@ mod tests {
         let fjord = render_weather_fjord_4way_png(240, 160, 42);
         assert_eq!(&fjord[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
         assert!(fjord.len() > 4096);
+    }
+
+    #[test]
+    fn terrain_pbr_horizon_ao_and_soft_sun_shadows_behave_physically() {
+        let weather = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        let lighting = weather.surface_lighting();
+        let nrm = Vec3::Z;
+        let sun = Vec3::new(0.8, 0.0, 0.6).normalize();
+        let view = Vec3::new(-0.8, 0.0, 0.6).normalize(); // mirror reflection angle
+        let rd = -view;
+        let alb = Vec3::splat(0.18);
+
+        // 1. Rough GGX specular: smoother wet ground reflects a stronger specular peak than matte turf.
+        let smooth_lit = terrain_pbr_radiance(
+            alb, 0.35, nrm, view, sun, rd, lighting.sun_irradiance, 1.0, &lighting, 1.0,
+        );
+        let matte_lit = terrain_pbr_radiance(
+            alb, 0.88, nrm, view, sun, rd, lighting.sun_irradiance, 1.0, &lighting, 1.0,
+        );
+        assert!(
+            smooth_lit.x > matte_lit.x * 1.15,
+            "wet/smooth terrain must have stronger specular highlight: smooth={smooth_lit:?}, matte={matte_lit:?}"
+        );
+
+        // Shadowed terrain scales linearly with sky_ao (horizon AO).
+        let open_sh = terrain_pbr_radiance(
+            alb, 0.85, nrm, view, sun, rd, lighting.sun_irradiance, 0.0, &lighting, 1.0,
+        );
+        let valley_sh = terrain_pbr_radiance(
+            alb, 0.85, nrm, view, sun, rd, lighting.sun_irradiance, 0.0, &lighting, 0.5,
+        );
+        assert!((valley_sh.x / open_sh.x - 0.5).abs() < 1e-4);
+
+        // 2. Horizon AO: flat heightfield gives 1.0, deep bowl gives < 0.75.
+        let profile = biome_profile(WwfBiome::TemperateConifer, DesertSubBiome::Scrub);
+        let highway = BiomeHighway::for_profile(&profile, Some(false));
+        let n = 65usize;
+        let cell = 8.0f32;
+        let half = cell * (n - 1) as f32 * 0.5;
+        let mut flat_hf = HeightField::new(n, n, cell, 1);
+        flat_hf.origin_xy = [-half, -half];
+        let ao_flat = terrain_horizon_ao(
+            &profile, None, &highway, &flat_hf, None, Vec3::ZERO, Vec3::Z, 50.0, 0.0, 1, true,
+        );
+        assert!((ao_flat - 1.0).abs() < 1e-4, "flat plane should have ao=1.0, got {ao_flat}");
+
+        let mut bowl_hf = HeightField::new(n, n, cell, 1);
+        bowl_hf.origin_xy = [-half, -half];
+        for y in 0..n {
+            for x in 0..n {
+                let wx = -half + x as f32 * cell;
+                let wy = -half + y as f32 * cell;
+                let r = wx.hypot(wy);
+                bowl_hf.set(x, y, (r * 0.75).min(120.0));
+            }
+        }
+        let ao_bowl = terrain_horizon_ao(
+            &profile, None, &highway, &bowl_hf, None, Vec3::ZERO, Vec3::Z, 50.0, 0.0, 1, true,
+        );
+        assert!(ao_bowl < 0.75, "deep bowl should be strongly horizon-occluded, got {ao_bowl}");
+
+        // 3. Soft sun shadows: ridge well above sun ray casts full umbra (0.0), open flat gives 1.0.
+        let sh_open = terrain_sun_shadow_inf(
+            &profile, None, &highway, &weather, &flat_hf, None, Vec3::new(0.0, 0.0, 1.0), sun, false, 0.5, 1, true,
+        );
+        assert!((sh_open - 1.0).abs() < 1e-4, "flat terrain should be fully lit: {sh_open}");
+        let low_sun = Vec3::new(1.0, 0.0, 0.3).normalize();
+        let sh_umbra = terrain_sun_shadow_inf(
+            &profile, None, &highway, &weather, &bowl_hf, None, Vec3::new(0.0, 0.0, 1.0), low_sun, false, 0.5, 1, true,
+        );
+        assert!(sh_umbra < 0.02, "steep bowl wall blocking low sun should cast full umbra: {sh_umbra}");
     }
 }

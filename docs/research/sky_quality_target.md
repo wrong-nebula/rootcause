@@ -119,25 +119,39 @@ the dev machine responsive.
   reference.
 - **Camera** — `sun_glare` adds lens/sensor glare around the sun (exponential core plus a `1/θ²`
   tail, scaled by `sun_visibility`, the cloud transmittance toward the disk). It is a camera effect,
-  applied by `evaluate_sky_rgb` but not by `evaluate_sky_radiance`. The biome renderer's resolve adds
-  a lens vignette (corners at 0.55× linear light).
-- **Surface lighting (step 6)** — `WorldWeather::surface_lighting()` (cached per weather state)
+  applied by `evaluate_sky_linear_with` / `evaluate_sky_rgb` but not by `evaluate_sky_radiance`.
+  Both the biome renderer (`blit_ssaa_filmic`) and `sky_lookdev` now carry unclamped linear HDR all
+  the way to resolve, running a 6-level energy-conserving Jimenez pyramid bloom (`bloom.rs`,
+  `strength = 0.03`, C¹ shoulder `knee = 8.0`, `max_luma = 64.0`), a lens vignette (corners at
+  0.55× linear light), ACES filmic tonemapping, gamma 2.2, and subtle deterministic TPDF film grain
+  (`0.006` sRGB) to eliminate 8-bit sky gradient banding.
+- **Surface lighting & terrain optics (step 6)** — `WorldWeather::surface_lighting()` (cached per weather state)
   returns a `SurfaceLighting` in exposed linear radiance: the transmitted sun, second-order SH of the
   clouded sky (Ramamoorthi–Hanrahan irradiance) plus an exact ground term `(1 − n_z)/2` for a ground
   albedo the caller supplies, and a 129² grid (±8 km, 125 m cells) of cloud transmittance toward the
   sun from the same cloud layers the sky draws. The grid uses delta scaling, `τ (1 − g²)`, because
   light scattered forward by a few degrees still lands like direct sun: thick cumulus casts dark
-  shadows, cirrus almost none. The biome renderer's terrain, flora and imposter passes now sum sun
-  and sky in linear light, `albedo / π × (E_sun · N·L · shadows + E_sky(n) · AO)`, with authored
-  colours decoded as sRGB albedo, instead of the per-preset `sun_strength` / `ambient_strength`
-  multipliers and the noise-pattern cloud shadows. Foliage keeps wrapped N·L, back-lit translucency
-  and a cuticle glint, now scaled by the physical sun.
-- **Water** — Schlick Fresnel (F0 0.02) over the HDR sky, a GGX sun-glitter lobe with Cox–Munk
-  slopes (σ² = 0.003 + 0.00512·U for wind U m/s), and upwelling body colour lit by the refracted sun
-  and sky. Fjord-style mirror reflections of the shore remain.
+  shadows, cirrus almost none. Terrain uses energy-conserving Lambert + height-correlated Smith GGX
+  rough specular (`F0 = 0.04`) and grazing Fresnel sky sheen driven by per-pixel material roughness,
+  world-space horizon-based AO (4 IGN-rotated azimuths × 3 radii above the macro tangent plane), and
+  physical soft sun shadows from `SUN_ANGULAR_RADIUS` with full umbra behind ridges. Foliage keeps
+  wrapped N·L, back-lit translucency and a cuticle glint, scaled by the physical sun.
+- **Aerial perspective & light shafts** — `WorldWeather::aerial_perspective(&sky, &lighting)`
+  replaces scalar height fog across terrain, water, flora, and imposters with per-channel RGB
+  Rayleigh/Mie transmittance and inscatter from the Hillaire LUTs (`SkyState::ms_view`), tracing
+  3D slanted volumetric light shafts through `SurfaceLighting::cloud_shadow` (8 jittered steps when
+  sunlit cloud shadows are active), layering boundary-layer mist only above the clear-air baseline
+  (`Cloudy`/`Overcast`/`RainStorm`/`FogWhiteout`), and continuing past 8 km through curved-Earth
+  `BaseLuts::integrate`.
+- **Water** — Schlick Fresnel (F0 0.02) over a cached `384×96` upper-hemisphere `ReflectionSky`
+  dome (populated via single-speed `march_clouds_fast`, ~2.55× less fjord benchmark CPU time), an
+  unclamped HDR GGX sun-glitter lobe with Cox–Munk slopes (σ² = 0.003 + 0.00512·U for wind U m/s),
+  and upwelling body colour lit by the refracted sun and sky. Fjord-style mirror reflections of the
+  shore remain.
 - **Below the horizon** — rays that leave the world downward see the planet's surface through the
-  air (`below_horizon_radiance`); in the biome renderer the terrain continues as a plane of the
-  biome's ground colour under the same light and fog, so the world edge no longer shows as a band.
+  air (`below_horizon_radiance`); in the biome renderer the extended ground plane continues with
+  local cloud shadows, biome surface albedo, and physical aerial perspective so the world edge
+  dissolves seamlessly into the sky.
 - **Time (step 5)** — `WorldWeather::time_s` moves each layer with its own wind along
   `wind_az_deg`: low clouds at 2 + 1.4 U m/s, altocumulus at 10 + 1.2 U, cirrus at 22 + 2 U (U the
   surface `wind_mps`). Low clouds also change shape, drifting through the noise domain by about one
@@ -159,8 +173,7 @@ included), the dusk sky is within about 10 levels per channel from zenith to hor
 is within about 15, still slightly less saturated at the top and warmer at the horizon near the sun.
 
 What the reference still has that we do not: real
-materials (the renderer's colours are hand-authored, and a coastal dry-grass headland like the
-reference's has no biome yet), and HDR beyond the renderer's display buffer, which still clamps at
-about 2.7× linear white. At dusk the lit altocumulus come out more saturated than the reference's
-muted pink. Distance haze is still the renderer's height fog coloured by the atmosphere rather than
-the physical aerial perspective over the scene's few kilometres.
+materials (the renderer's colours are hand-authored, and a coastal dry-grass headland + ocean biome
+with wave spectrum, whitecaps, and shoreline foam has no biome yet). At dusk the lit altocumulus
+still come out more saturated than the reference's muted pink, and distant cumulus show faint
+horizontal banding from coarse steps at grazing angles.

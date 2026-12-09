@@ -9,7 +9,10 @@
 //! threads; tonemapping matches the biome renderer (exposure, ACES fit, gamma 2.2).
 
 use glam::Vec3;
-use rootcause_atmo::{aces_filmic, sky_edge_pixels, WeatherPreset, WorldWeather, SKY_AA_OFFSETS};
+use rootcause_atmo::{
+    aces_filmic, apply_hdr_bloom, film_grain_delta, sky_edge_pixels, BloomParams, WeatherPreset,
+    WorldWeather, DEFAULT_FILM_GRAIN, SKY_AA_OFFSETS,
+};
 use std::collections::HashMap;
 use std::io::Write;
 
@@ -60,6 +63,8 @@ fn main() {
     let tan_v = tan_h * height as f32 / width as f32;
     let sky = w.sky();
     let vig = f("vig", 0.0);
+    let bloom = f("bloom", BloomParams::default().strength);
+    let grain = f("grain", DEFAULT_FILM_GRAIN);
 
     let ray = |x: f32, y: f32| {
         let nx = 2.0 * x / width as f32 - 1.0;
@@ -128,14 +133,26 @@ fn main() {
         eprintln!("aa: supersampled {} of {} pixels", picked.len(), width * height);
     }
 
+    if bloom > 0.0 {
+        apply_hdr_bloom(&mut lin, width, height, BloomParams { strength: bloom, ..BloomParams::default() });
+    }
+
     let mut px = vec![0u8; width * height * 3];
     for (i, &l) in lin.iter().enumerate() {
-        let nx = 2.0 * ((i % width) as f32 + 0.5) / width as f32 - 1.0;
-        let ny = 1.0 - 2.0 * ((i / width) as f32 + 0.5) / height as f32;
+        let (x, y) = (i % width, i / width);
+        let nx = 2.0 * (x as f32 + 0.5) / width as f32 - 1.0;
+        let ny = 1.0 - 2.0 * (y as f32 + 0.5) / height as f32;
         // Lens vignette: falls off with the squared radius, `vig` at the corners.
         let t = aces_filmic((l * (1.0 - vig * 0.5 * (nx * nx + ny * ny))).to_array());
+        let g_rgb = [
+            t[0].max(0.0).powf(1.0 / 2.2),
+            t[1].max(0.0).powf(1.0 / 2.2),
+            t[2].max(0.0).powf(1.0 / 2.2),
+        ];
+        let luma = 0.2126 * g_rgb[0] + 0.7152 * g_rgb[1] + 0.0722 * g_rgb[2];
+        let g_off = film_grain_delta(x, y, luma, grain);
         for c in 0..3 {
-            px[i * 3 + c] = (t[c].powf(1.0 / 2.2) * 255.0 + 0.5) as u8;
+            px[i * 3 + c] = ((g_rgb[c] + g_off).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         }
     }
     let mut file = std::fs::File::create(&out).expect("create output");

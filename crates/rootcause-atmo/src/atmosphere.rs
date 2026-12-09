@@ -99,13 +99,13 @@ impl AtmosphereParams {
 }
 
 #[inline]
-fn rayleigh_phase(cos_t: f32) -> f32 {
+pub(crate) fn rayleigh_phase(cos_t: f32) -> f32 {
     3.0 / (16.0 * PI) * (1.0 + cos_t * cos_t)
 }
 
 /// Cornette–Shanks Mie phase function.
 #[inline]
-fn mie_phase(cos_t: f32, g: f32) -> f32 {
+pub(crate) fn mie_phase(cos_t: f32, g: f32) -> f32 {
     let g2 = g * g;
     let k = 3.0 / (8.0 * PI) * (1.0 - g2) / (2.0 + g2);
     k * (1.0 + cos_t * cos_t) / (1.0 + g2 - 2.0 * g * cos_t).max(1e-6).powf(1.5)
@@ -388,6 +388,8 @@ pub struct SkyState {
     sky_view: Vec<Vec3>,
     /// Sunlight transmittance at the viewer (zero once the sun has set).
     pub sun_transmittance_view: Vec3,
+    /// Multiple-scattering LUT value at the viewer altitude for the current sun zenith.
+    pub ms_view: Vec3,
     /// Clear-sky irradiance on a horizontal surface at the viewer (sun excluded).
     pub sky_irradiance_view: Vec3,
     /// Mean clear-sky radiance over the upper hemisphere at the viewer.
@@ -442,6 +444,7 @@ impl SkyState {
         let r_view = ro.length();
         let mut st = Self {
             sun_transmittance_view: luts.sun_transmittance(r_view, sun.z),
+            ms_view: luts.ms_lookup(r_view, sun.z),
             luts,
             sun_dir: sun,
             sky_view: vec![Vec3::ZERO; SKY_W * SKY_H],

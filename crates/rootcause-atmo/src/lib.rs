@@ -4,12 +4,14 @@
 //! and Inline Impostor Relight Residual MLP.
 
 pub mod atmosphere;
+pub mod bloom;
 pub mod clouds;
 pub mod neural_mlps;
 pub mod snow;
 pub mod weather;
 
-pub use atmosphere::{base_luts, sky_state, AtmosphereParams, BaseLuts, SkyState};
+pub use atmosphere::{base_luts, sky_state, AtmosphereParams, BaseLuts, SkyState, SUN_ANGULAR_RADIUS};
+pub use bloom::{apply_hdr_bloom, film_grain_delta, BloomParams, DEFAULT_FILM_GRAIN};
 pub use clouds::{CloudFieldReport, GeneratedNeuralClouds, NeuralCloudParams};
 pub use neural_mlps::{
     build_grassi_cloud_mlp_512mac, build_impostor_relight_mlp, build_snow_sss_mlp, CompactMlp,
@@ -20,8 +22,8 @@ pub use snow::{
 };
 pub use weather::{
     sky_edge_pixels, SKY_AA_OFFSETS,
-    aces_filmic, albedo_to_linear, decode_display, encode_display, ReflectionSky, SurfaceLighting,
-    WeatherPreset, WorldWeather,
+    aces_filmic, albedo_to_linear, decode_display, encode_display, AerialPerspective, ReflectionSky,
+    SurfaceLighting, WeatherPreset, WorldWeather,
 };
 
 #[cfg(test)]
