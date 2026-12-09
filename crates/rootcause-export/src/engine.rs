@@ -406,9 +406,11 @@ impl RootcauseSession {
                 }))
             }
             "reset" => {
-                self.push_undo(self.current.clone());
-                self.redo_stack.clear();
                 self.current = SceneSnapshot::default();
+                self.tx_stack.clear();
+                self.undo_stack.clear();
+                self.redo_stack.clear();
+                self.anon_counter = 0;
                 Ok(json!({ "ok": true, "op": "reset", "assets": [] }))
             }
             "status" => Ok(json!({
@@ -3169,22 +3171,38 @@ mod tests {
     }
 
     #[test]
-    fn repeated_eval_and_reset_keeps_undo_depth_bounded() {
+    fn repeated_eval_keeps_undo_depth_bounded() {
         let mut session = RootcauseSession::new();
         for i in 0..(MAX_UNDO_DEPTH * 4) {
             session.eval_script(&format!("seed({i})")).unwrap();
-            session.tx("reset").unwrap();
             assert!(depth(&mut session, "undo_depth") <= MAX_UNDO_DEPTH);
         }
         assert_eq!(depth(&mut session, "undo_depth"), MAX_UNDO_DEPTH);
 
-        // The newest steps survive: undo walks back through the last reset and eval.
+        // The newest steps survive: undo/redo walk across the latest evals.
+        let last = (MAX_UNDO_DEPTH * 4 - 1) as u64;
+        assert_eq!(session.tx("status").unwrap()["seed"], last);
         session.tx("undo").unwrap();
-        assert_eq!(session.tx("status").unwrap()["seed"], (MAX_UNDO_DEPTH * 4 - 1) as u64);
-        session.tx("undo").unwrap();
-        assert_eq!(session.tx("status").unwrap()["seed"], 42);
+        assert_eq!(session.tx("status").unwrap()["seed"], last - 1);
         session.tx("redo").unwrap();
-        assert_eq!(session.tx("status").unwrap()["seed"], (MAX_UNDO_DEPTH * 4 - 1) as u64);
+        assert_eq!(session.tx("status").unwrap()["seed"], last);
+    }
+
+    #[test]
+    fn reset_clears_scene_tx_undo_redo_and_counter() {
+        let mut session = RootcauseSession::new();
+        session.eval_script("seed(11)\nb = rock(seed=3)").unwrap();
+        session.tx("begin").unwrap();
+        session.eval_script("seed(19)").unwrap();
+        session.tx("reset").unwrap();
+
+        let status = session.tx("status").unwrap();
+        assert_eq!(status["assets"].as_array().unwrap().len(), 0);
+        assert_eq!(status["tx_depth"].as_u64(), Some(0));
+        assert_eq!(status["undo_depth"].as_u64(), Some(0));
+        assert_eq!(status["redo_depth"].as_u64(), Some(0));
+        assert!(session.tx("undo").is_err());
+        assert!(session.tx("rollback").is_err());
     }
 
     #[test]
