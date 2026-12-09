@@ -68,7 +68,7 @@ use rootcause_terrain::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::sync::Arc;
@@ -287,11 +287,25 @@ impl Default for SceneSnapshot {
     }
 }
 
+/// Most undo steps a session keeps. Older steps are dropped first.
+///
+/// Snapshots share unchanged assets, but each step still holds the assets it replaced
+/// (a grown tree is several MB), so an uncapped history grows without bound in a
+/// long-lived `rootcause mcp` process.
+pub const MAX_UNDO_DEPTH: usize = 32;
+
+/// State saved by `tx begin` so `rollback` can put back the scene and its history.
+struct TxFrame {
+    scene: SceneSnapshot,
+    undo: VecDeque<SceneSnapshot>,
+    redo: Vec<SceneSnapshot>,
+}
+
 /// Transactional pure-Rust Rootcause session (shared by CLI, stdio MCP server, and WASM).
 pub struct RootcauseSession {
     current: SceneSnapshot,
-    tx_stack: Vec<SceneSnapshot>,
-    undo_stack: Vec<SceneSnapshot>,
+    tx_stack: Vec<TxFrame>,
+    undo_stack: VecDeque<SceneSnapshot>,
     redo_stack: Vec<SceneSnapshot>,
     anon_counter: u32,
 }
@@ -307,9 +321,17 @@ impl RootcauseSession {
         Self {
             current: SceneSnapshot::default(),
             tx_stack: Vec::new(),
-            undo_stack: Vec::new(),
+            undo_stack: VecDeque::new(),
             redo_stack: Vec::new(),
             anon_counter: 0,
+        }
+    }
+
+    /// Record `snapshot` as the newest undo step, dropping the oldest past [`MAX_UNDO_DEPTH`].
+    fn push_undo(&mut self, snapshot: SceneSnapshot) {
+        self.undo_stack.push_back(snapshot);
+        while self.undo_stack.len() > MAX_UNDO_DEPTH {
+            self.undo_stack.pop_front();
         }
     }
 
@@ -325,7 +347,12 @@ impl RootcauseSession {
     pub fn tx(&mut self, op: &str) -> Result<Value, String> {
         match op {
             "begin" => {
-                self.tx_stack.push(self.current.clone()); // O(1) Arc clone
+                // O(1) Arc clones; the history copies are at most MAX_UNDO_DEPTH pointers.
+                self.tx_stack.push(TxFrame {
+                    scene: self.current.clone(),
+                    undo: self.undo_stack.clone(),
+                    redo: self.redo_stack.clone(),
+                });
                 Ok(json!({ "ok": true, "op": "begin", "tx_depth": self.tx_stack.len() }))
             }
             "commit" => {
@@ -335,11 +362,14 @@ impl RootcauseSession {
                 Ok(json!({ "ok": true, "op": "commit", "tx_depth": self.tx_stack.len() }))
             }
             "rollback" => {
-                let prev = self
+                let frame = self
                     .tx_stack
                     .pop()
                     .ok_or_else(|| "no active transaction to rollback".to_string())?;
-                self.current = prev;
+                // Put back the history too, so rolled-back evals leave no undo steps behind.
+                self.current = frame.scene;
+                self.undo_stack = frame.undo;
+                self.redo_stack = frame.redo;
                 Ok(json!({
                     "ok": true,
                     "op": "rollback",
@@ -350,7 +380,7 @@ impl RootcauseSession {
             "undo" => {
                 let prev = self
                     .undo_stack
-                    .pop()
+                    .pop_back()
                     .ok_or_else(|| "undo stack is empty".to_string())?;
                 self.redo_stack.push(self.current.clone());
                 self.current = prev;
@@ -366,7 +396,7 @@ impl RootcauseSession {
                     .redo_stack
                     .pop()
                     .ok_or_else(|| "redo stack is empty".to_string())?;
-                self.undo_stack.push(self.current.clone());
+                self.push_undo(self.current.clone());
                 self.current = next;
                 Ok(json!({
                     "ok": true,
@@ -376,7 +406,7 @@ impl RootcauseSession {
                 }))
             }
             "reset" => {
-                self.undo_stack.push(self.current.clone());
+                self.push_undo(self.current.clone());
                 self.redo_stack.clear();
                 self.current = SceneSnapshot::default();
                 Ok(json!({ "ok": true, "op": "reset", "assets": [] }))
@@ -459,7 +489,7 @@ impl RootcauseSession {
             }
         }
 
-        self.undo_stack.push(prior);
+        self.push_undo(prior);
         self.redo_stack.clear();
         self.current = next_state;
 
@@ -3128,4 +3158,70 @@ fn evaluate_biome_world_pipeline(
         lod_ratios: vec![1.0],
         lint: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn depth(session: &mut RootcauseSession, key: &str) -> usize {
+        session.tx("status").unwrap()[key].as_u64().unwrap() as usize
+    }
+
+    #[test]
+    fn repeated_eval_and_reset_keeps_undo_depth_bounded() {
+        let mut session = RootcauseSession::new();
+        for i in 0..(MAX_UNDO_DEPTH * 4) {
+            session.eval_script(&format!("seed({i})")).unwrap();
+            session.tx("reset").unwrap();
+            assert!(depth(&mut session, "undo_depth") <= MAX_UNDO_DEPTH);
+        }
+        assert_eq!(depth(&mut session, "undo_depth"), MAX_UNDO_DEPTH);
+
+        // The newest steps survive: undo walks back through the last reset and eval.
+        session.tx("undo").unwrap();
+        assert_eq!(session.tx("status").unwrap()["seed"], (MAX_UNDO_DEPTH * 4 - 1) as u64);
+        session.tx("undo").unwrap();
+        assert_eq!(session.tx("status").unwrap()["seed"], 42);
+        session.tx("redo").unwrap();
+        assert_eq!(session.tx("status").unwrap()["seed"], (MAX_UNDO_DEPTH * 4 - 1) as u64);
+    }
+
+    #[test]
+    fn rollback_drops_undo_steps_of_rolled_back_evals() {
+        let mut session = RootcauseSession::new();
+        session.eval_script("seed(7)").unwrap();
+        session.eval_script("seed(8)").unwrap();
+        session.tx("undo").unwrap();
+        assert_eq!(depth(&mut session, "undo_depth"), 1);
+        assert_eq!(depth(&mut session, "redo_depth"), 1);
+
+        for i in 0..(MAX_UNDO_DEPTH * 2) {
+            session.tx("begin").unwrap();
+            session.eval_script(&format!("seed({})", 100 + i)).unwrap();
+            session.eval_script("seed(1)").unwrap();
+            session.tx("rollback").unwrap();
+        }
+        assert_eq!(depth(&mut session, "undo_depth"), 1);
+        assert_eq!(depth(&mut session, "redo_depth"), 1);
+        assert_eq!(depth(&mut session, "tx_depth"), 0);
+
+        // History from before the transactions still works.
+        session.tx("redo").unwrap();
+        assert_eq!(session.tx("status").unwrap()["seed"], 8);
+        session.tx("undo").unwrap();
+        session.tx("undo").unwrap();
+        assert_eq!(session.tx("status").unwrap()["seed"], 42);
+    }
+
+    #[test]
+    fn committed_evals_stay_undoable() {
+        let mut session = RootcauseSession::new();
+        session.tx("begin").unwrap();
+        session.eval_script("seed(5)").unwrap();
+        session.tx("commit").unwrap();
+        assert_eq!(depth(&mut session, "undo_depth"), 1);
+        session.tx("undo").unwrap();
+        assert_eq!(session.tx("status").unwrap()["seed"], 42);
+    }
 }
