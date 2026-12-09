@@ -1,0 +1,96 @@
+{
+ "machine": {
+  "cpu": "Apple M1",
+  "os": "macOS 15.6.1",
+  "arch": "arm64",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "load_avg_1m_at_start": 18.52
+ },
+ "footprint": {
+  "cli_bytes": 2245088,
+  "wasm_bytes": 1854393
+ },
+ "eval": {
+  "hero_pine": {
+   "median_ms": 89.8,
+   "min_ms": 59.4,
+   "peak_rss_mb": 15.7,
+   "runs": 7,
+   "label": "Scots pine hero tree (13.5 m, rig + wind-ready)",
+   "script": "pine = tree(\"scots_pine\", height=13.5, age=0.85)",
+   "triangles": 15728,
+   "glb_bytes": 2016700
+  },
+  "catalog_tree": {
+   "median_ms": 287.9,
+   "min_ms": 249.8,
+   "peak_rss_mb": 45.8,
+   "runs": 7,
+   "label": "Catalog tree, mature tulip tree (59K tris)",
+   "script": "t = tree(\"tulip_tree\", age=1, seed=42)",
+   "triangles": 58818,
+   "glb_bytes": 4890300
+  },
+  "annual_beech": {
+   "median_ms": 640.7,
+   "min_ms": 574.3,
+   "peak_rss_mb": 169.3,
+   "runs": 7,
+   "label": "60-year annual growth simulation (European beech)",
+   "script": "b = grow_tree(\"european_beech\", years=60, seed=42)",
+   "triangles": 259506,
+   "glb_bytes": 28406868
+  },
+  "alpine_terrain": {
+   "median_ms": 94.9,
+   "min_ms": 90.0,
+   "peak_rss_mb": 8.8,
+   "runs": 7,
+   "label": "Uplift + stream-power erosion + geomorphometry (80x80)",
+   "script": "alpine = uplift_ridge(size=80, cell_m=8.0, peak_m=260.0) | erode_analytical(time_myr=0.9, stages=16) | geomorph()",
+   "triangles": 12482,
+   "glb_bytes": 967184
+  },
+  "biome_world": {
+   "median_ms": 1054.9,
+   "min_ms": 679.0,
+   "peak_rss_mb": 262.1,
+   "runs": 7,
+   "label": "Composed winter conifer biome world (10,000 instances)",
+   "script": "w = biome_world(biome=\"05_temperate_conifer\", weather=\"winter_snow\", snow_load=0.78)",
+   "triangles": 271683,
+   "glb_bytes": 37207960
+  },
+  "batch_4x4": {
+   "median_ms": 340.5,
+   "min_ms": 291.2,
+   "peak_rss_mb": 30.7,
+   "runs": 7,
+   "label": "Seamless 4x4 world-tile bake with seam audit (all cores)"
+  }
+ },
+ "population": {
+  "tulip_tree_100": {
+   "median_ms": 6914.5,
+   "min_ms": 6078.9,
+   "peak_rss_mb": 140.7,
+   "runs": 3,
+   "label": "Population check: 100 tulip-tree seeds at maturity (all cores)"
+  },
+  "all": {
+   "species": 126,
+   "consistent": 126,
+   "individuals": 12600,
+   "wall_s": 2582.7
+  }
+ },
+ "baseline": {
+  "blender_empty_glb": {
+   "median_ms": 1220.7,
+   "min_ms": 1173.8,
+   "peak_rss_mb": 244.6,
+   "runs": 7,
+   "label": "Blender 5.3.0: headless start, empty scene -> .glb (floor for any bpy pipeline)"
+  }
+ }
+}

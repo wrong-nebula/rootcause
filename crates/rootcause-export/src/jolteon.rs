@@ -414,7 +414,11 @@ pub fn render_jolt_scene_with_jolteon(
     let tmp_glb = out_png.with_extension("tmp_jolteon_scene.glb");
     let tmp_jolt = out_png.with_extension("jolt");
     std::fs::write(&tmp_glb, glb_bytes).map_err(|e| format!("write temp glb: {e}"))?;
-    let script = build_biome_world_jolt_script(&tmp_glb, world, aabb_min, aabb_max, view, opts);
+    // Jolteon resolves `import(...)` relative to the script's folder, and the
+    // GLB sits beside the script: import it by file name, or a relative
+    // `--out-dir` is applied twice (`out/x/out/x/...glb`).
+    let glb_name = tmp_glb.file_name().map(Path::new).unwrap_or(&tmp_glb);
+    let script = build_biome_world_jolt_script(glb_name, world, aabb_min, aabb_max, view, opts);
     std::fs::write(&tmp_jolt, &script).map_err(|e| format!("write temp jolt: {e}"))?;
 
     let mut cmd = Command::new(&bin);
