@@ -7,7 +7,7 @@
 
 use crate::{encode_rcsi_instances, encode_rgba_png, PrebakedTerrainPbr};
 use glam::{Vec2, Vec3};
-use rootcause_atmo::{SkyState, WeatherPreset, WorldWeather};
+use rootcause_atmo::{aces_filmic, SkyState, WeatherPreset, WorldWeather};
 use rootcause_core::{
     fbm3, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
     TextureImage, Vertex,
@@ -4943,16 +4943,29 @@ fn fog_rgb(weather: &WorldWeather, sky: &SkyState, dir: Vec3, desert_tint: bool)
     }
 }
 
+/// Lens vignette strength: linear light at the panel corners is scaled by `1 - LENS_VIGNETTE`.
+const LENS_VIGNETTE: f32 = 0.45;
+
+/// Vignette factor for pixel `(px, py)` of a `w × h` panel, falling off with the squared radius.
 #[inline]
-fn filmic_tonemap_linear_u8(lin: f32) -> u8 {
-    // True linear-space Narkowicz ACES filmic curve with exact sRGB OETF!
-    let y = (lin * (2.51 * lin + 0.03)) / (lin * (2.43 * lin + 0.59) + 0.14);
-    let s = y.clamp(0.0, 1.0).powf(1.0 / 2.2);
-    (s * 255.0 + 0.5) as u8
+fn lens_vignette(px: usize, py: usize, w: usize, h: usize) -> f32 {
+    let nx = 2.0 * (px as f32 + 0.5) / w.max(1) as f32 - 1.0;
+    let ny = 2.0 * (py as f32 + 0.5) / h.max(1) as f32 - 1.0;
+    1.0 - LENS_VIGNETTE * 0.5 * (nx * nx + ny * ny)
+}
+
+/// Linear RGB to display bytes through the shared ACES fit (desaturates bright saturated
+/// colours like Unreal's filmic tonemapper), then gamma 2.2.
+#[inline]
+fn filmic_tonemap_rgb_u8(lin: [f32; 3], vignette: f32, dst: &mut [u8]) {
+    let t = aces_filmic([lin[0] * vignette, lin[1] * vignette, lin[2] * vignette]);
+    for c in 0..3 {
+        dst[c] = (t[c].powf(1.0 / 2.2) * 255.0 + 0.5) as u8;
+    }
 }
 
 /// Resolve an internal `(pw * ssaa) × (ph * ssaa)` buffer into `pw × ph` sRGB RGBA pixels using
-/// true linear-light `2×2` supersample averaging before Narkowicz ACES filmic tonemapping!
+/// true linear-light `2×2` supersample averaging before the shared ACES filmic tonemap.
 fn blit_ssaa_filmic(
     buf: &[[f32; 3]],
     src_w: usize,
@@ -4971,9 +4984,13 @@ fn blit_ssaa_filmic(
             for px in 0..panel_w {
                 let c = buf[s_row + px];
                 let off = (d_row + px) * 4;
-                dst_rgba[off] = filmic_tonemap_linear_u8(c[0].clamp(0.0, 1.45).powf(2.2) * 1.18);
-                dst_rgba[off + 1] = filmic_tonemap_linear_u8(c[1].clamp(0.0, 1.45).powf(2.2) * 1.18);
-                dst_rgba[off + 2] = filmic_tonemap_linear_u8(c[2].clamp(0.0, 1.45).powf(2.2) * 1.18);
+                let lin = [
+                    c[0].clamp(0.0, 1.45).powf(2.2) * 1.18,
+                    c[1].clamp(0.0, 1.45).powf(2.2) * 1.18,
+                    c[2].clamp(0.0, 1.45).powf(2.2) * 1.18,
+                ];
+                let v = lens_vignette(px, py, panel_w, panel_h);
+                filmic_tonemap_rgb_u8(lin, v, &mut dst_rgba[off..off + 3]);
             }
         }
     } else {
@@ -4989,15 +5006,17 @@ fn blit_ssaa_filmic(
                 let c01 = buf[r1 + sx0];
                 let c11 = buf[r1 + sx0 + 1];
                 let off = (d_row + px) * 4;
+                let mut lin = [0.0f32; 3];
                 for ch in 0..3 {
-                    let lin = 0.25
+                    lin[ch] = 0.25
                         * (c00[ch].clamp(0.0, 1.45).powf(2.2)
                             + c10[ch].clamp(0.0, 1.45).powf(2.2)
                             + c01[ch].clamp(0.0, 1.45).powf(2.2)
                             + c11[ch].clamp(0.0, 1.45).powf(2.2))
                         * 1.18;
-                    dst_rgba[off + ch] = filmic_tonemap_linear_u8(lin);
                 }
+                let v = lens_vignette(px, py, panel_w, panel_h);
+                filmic_tonemap_rgb_u8(lin, v, &mut dst_rgba[off..off + 3]);
             }
         }
     }

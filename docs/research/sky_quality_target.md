@@ -64,7 +64,7 @@ twilight, sun below horizon). The author's stated method:
 Previews for this work should stay ≤ 512 px, and builds should run with `cargo build -j 4`, to keep
 the dev machine responsive.
 
-## Status (2026-12-09): steps 1–3 landed
+## Status (2026-12-09): steps 1–4 landed
 
 - **Atmosphere** — `crates/rootcause-atmo/src/atmosphere.rs`. Transmittance 256×64, multiple
   scattering 32×32, sky view 192×108, all in km with the Earth values above (Mie absorption is
@@ -73,18 +73,43 @@ the dev machine responsive.
   20 km of near-ground air, which the legacy renderer uses as its fog colour. Base LUTs are cached per
   haze, sky states per sun direction; a full build is well under 0.2 s.
 - **HDR** — `WorldWeather::evaluate_sky_radiance` returns unclamped radiance relative to unit sun
-  illuminance. `evaluate_sky_rgb` applies a metered exposure (partial adaptation, exponent 0.6) and
-  encodes for the display-referred biome renderer, whose resolve feeds the same linear value to ACES.
+  illuminance. `evaluate_sky_rgb` applies a metered exposure (partial adaptation, exponent 0.4) and
+  encodes for the display-referred biome renderer, whose resolve feeds the same linear value to the
+  shared tonemapper `aces_filmic` (Hill's RRT+ODT fit, RGB rather than per channel, so bright
+  saturated colour desaturates as in Unreal).
   `refresh_physical_sky` re-derives `sun_rgb`, `ambient_rgb` (metered sky irradiance) and the fog
   colour, so terrain lighting follows the sky from noon to twilight. The terrain shading itself is
   still the legacy display-referred model (step 6).
-- **Clouds** — one layer, physical units, Beer–Lambert with a 5-tap sun shadow march, dual HG
+- **Clouds** — low layer in physical units, Beer–Lambert with a 5-tap sun shadow march, dual HG
   (0.8 / −0.3, blend 0.7), 4 Wrenninge octaves (a 0.4, b 0.7, c 0.5), a two-stream diffuse term for
   optically thick cores, sky/ground ambient from the LUTs and aerial perspective at the cloud's mean
   depth. `cloud_cover` maps onto measured quantiles of the shape field, so it is an area fraction.
+- **Upper layers (step 4)** — `mid_cloud_cover` adds altocumulus floccus at 4.2 km (0.45 km thick,
+  σ 14/km): patches and streets of small domed cells built from two cell scales. `high_cloud_cover`
+  adds cirrus at 8.5 km (σ 1.6/km, so never opaque): patchy fibres along `wind_az_deg` with a bend
+  and fray warp. Layers composite far to near with their own aerial perspective, and the sun-cone
+  metering multiplies their transmittances. Sky light in clouds counts its multiple scattering
+  (0.9 L instead of the single-scatter L/2), so clouds in the Earth's shadow at dusk match the sky
+  around them instead of reading as silhouettes.
+- **Twilight colour** — ozone absorption is averaged over the display primaries (red 2.6·10⁻⁶ m⁻¹
+  instead of the 680 nm sample 0.65·10⁻⁶): the Chappuis band peaks near 600 nm, inside the red
+  primary. With the 680 nm value the twilight zenith came out magenta; it is now blue, as in the
+  reference.
+- **Camera** — `sun_glare` adds lens/sensor glare around the sun (exponential core plus a `1/θ²`
+  tail, scaled by `sun_visibility`, the cloud transmittance toward the disk). It is a camera effect,
+  applied by `evaluate_sky_rgb` but not by `evaluate_sky_radiance`. The biome renderer's resolve adds
+  a lens vignette (corners at 0.55× linear light).
 - **Sun position** — `biome_world(..., sun_elev=, sun_az=)` (−12°..89°). `jolteon.rs` still clamps
   the exported sun to 8°..75° for the path tracer.
-- **Lookdev** — `cargo run --release -p rootcause-atmo --example sky_lookdev -- fair 30 200 out.ppm`.
+- **Lookdev** — `cargo run --release -p rootcause-atmo --example sky_lookdev -- preset=fair elev=14
+  az=200 pitch=3.2 yaw=-13 fov=80 w=620 h=349 out=sky.ppm` (keys: `low` `mid` `high` `haze` `ev`
+  `vig` `seed`). The arguments above reproduce the day reference framing (sun about 15° up, 13° left
+  of centre, 80° horizontal field of view); `elev=-2.3 yaw=-50 ev=0.5` the dusk one.
 
-What the reference still has that we do not: altocumulus and cirrus layers (step 4), cloud motion
-(step 5), and physically based terrain shading (step 6).
+Measured against the reference frames with the matched camera (mean sRGB of sky bands, clouds
+included), the dusk sky is within about 10 levels per channel from zenith to horizon; the day sky
+is within about 15, still slightly less saturated at the top and warmer at the horizon near the sun.
+
+What the reference still has that we do not: cloud motion (step 5), physically based terrain and
+water shading (step 6), and crisper cumulus edges. At dusk the lit altocumulus come out more
+saturated than the reference's muted pink.

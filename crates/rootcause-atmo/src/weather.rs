@@ -98,7 +98,25 @@ pub struct WorldWeather {
     /// so it follows the sky's colour and brightness from noon to twilight.
     #[serde(default = "default_ambient_rgb")]
     pub ambient_rgb: [f32; 3],
+    /// Mid-level altocumulus cover (`0..=1`), a layer of small cells at about 4 km.
+    #[serde(default)]
+    pub mid_cloud_cover: f32,
+    /// High cirrus cover (`0..=1`), fibrous ice streaks at about 8.5 km.
+    #[serde(default)]
+    pub high_cloud_cover: f32,
+    /// Fraction of the solar disk not hidden by cloud, metered by `refresh_physical_sky`;
+    /// scales the camera glare around the sun.
+    #[serde(default = "default_fog_light")]
+    pub sun_visibility: f32,
+    /// Direction the upper-air wind blows toward, degrees from +X toward +Y. Orients cirrus
+    /// fibres, altocumulus streets and stratiform stretching.
+    #[serde(default = "default_wind_az")]
+    pub wind_az_deg: f32,
     pub seed: u64,
+}
+
+fn default_wind_az() -> f32 {
+    70.0
 }
 
 fn default_ambient_rgb() -> [f32; 3] {
@@ -120,10 +138,18 @@ fn default_exposure() -> f32 {
 const EXPOSURE_KEY: f32 = 2.3;
 const EXPOSURE_REF_ILLUMINANCE: f32 = 0.6;
 /// Partial adaptation: `1.0` would expose twilight like noon, `0.0` would not adapt at all.
-const EXPOSURE_ADAPTATION: f32 = 0.6;
+const EXPOSURE_ADAPTATION: f32 = 0.4;
 
 /// Scales irradiance-derived ambient so a clear noon matches the renderer's tuned sky fill.
 const AMBIENT_GAIN: f32 = 1.0;
+
+const GLARE_CORE: f32 = 2.0;
+const GLARE_CORE_RAD: f32 = 0.045;
+const GLARE_TAIL: f32 = 0.05;
+const GLARE_TAIL_RAD: f32 = 0.12;
+
+/// Upper-hemisphere sky light in clouds, including its multiple scattering (`0.5` = single).
+const AMBIENT_MS: f32 = 0.9;
 
 const CLOUD_G_FORWARD: f32 = 0.8;
 const CLOUD_G_BACK: f32 = -0.3;
@@ -134,7 +160,18 @@ const CLOUD_MS_SCATTERING: f32 = 0.7;
 const CLOUD_MS_PHASE: f32 = 0.5;
 const CLOUD_SHADOW_TAPS: [f32; 5] = [0.06, 0.16, 0.32, 0.56, 0.95];
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CloudKind {
+    /// Low cumulus or stratocumulus deck driven by `cloud_cover`.
+    Low,
+    /// Mid-level altocumulus floccus: patches and streets of small cells.
+    Altocumulus,
+    /// High cirrus: thin fibrous ice streaks along the wind.
+    Cirrus,
+}
+
 struct CloudLayer {
+    kind: CloudKind,
     base_km: f32,
     thick_km: f32,
     /// Extinction at density 1, per km.
@@ -186,6 +223,26 @@ fn diffuse_transmission(tau: f32) -> f32 {
 #[inline]
 fn luminance(c: Vec3) -> f32 {
     c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+}
+
+/// ACES filmic tonemap (Stephen Hill's RRT+ODT fit with the sRGB↔AP1 matrices), linear in,
+/// linear display out. Unlike a per-channel curve it desaturates bright saturated colours, as
+/// Unreal's filmic tonemapper does. Input is pre-scaled by `1.67` so mid-tones match the
+/// Narkowicz curve this replaced.
+pub fn aces_filmic(c: [f32; 3]) -> [f32; 3] {
+    const IN: [[f32; 3]; 3] = [[0.59719, 0.35458, 0.04823], [0.07600, 0.90834, 0.01566], [0.02840, 0.13383, 0.83777]];
+    const OUT: [[f32; 3]; 3] = [[1.60475, -0.53108, -0.07367], [-0.10208, 1.10813, -0.00605], [-0.00327, -0.07276, 1.07602]];
+    let mv = |m: &[[f32; 3]; 3], v: [f32; 3]| -> [f32; 3] {
+        [
+            m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
+            m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2],
+            m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2],
+        ]
+    };
+    let fit = |v: f32| (v * (v + 0.024_578_6) - 0.000_090_537) / (v * (0.983_729 * v + 0.432_951) + 0.238_081);
+    let a = mv(&IN, [c[0].max(0.0) * 1.67, c[1].max(0.0) * 1.67, c[2].max(0.0) * 1.67]);
+    let o = mv(&OUT, [fit(a[0]), fit(a[1]), fit(a[2])]);
+    [o[0].clamp(0.0, 1.0), o[1].clamp(0.0, 1.0), o[2].clamp(0.0, 1.0)]
 }
 
 /// Encode linear radiance for the display-referred renderer, whose resolve applies
@@ -258,6 +315,10 @@ impl WorldWeather {
                 exposure: 1.0,
                 fog_light: 1.0,
                 ambient_rgb: [0.45, 0.63, 0.86],
+                mid_cloud_cover: 0.3,
+                high_cloud_cover: 0.55,
+                sun_visibility: 1.0,
+                wind_az_deg: 70.0,
                 seed,
             },
             WeatherPreset::Cloudy => Self {
@@ -280,6 +341,10 @@ impl WorldWeather {
                 exposure: 1.0,
                 fog_light: 1.0,
                 ambient_rgb: [0.45, 0.63, 0.86],
+                mid_cloud_cover: 0.25,
+                high_cloud_cover: 0.25,
+                sun_visibility: 1.0,
+                wind_az_deg: 70.0,
                 seed,
             },
             WeatherPreset::Overcast => Self {
@@ -302,6 +367,10 @@ impl WorldWeather {
                 exposure: 1.0,
                 fog_light: 1.0,
                 ambient_rgb: [0.45, 0.63, 0.86],
+                mid_cloud_cover: 0.0,
+                high_cloud_cover: 0.0,
+                sun_visibility: 1.0,
+                wind_az_deg: 70.0,
                 seed,
             },
             WeatherPreset::FogWhiteout => Self {
@@ -324,6 +393,10 @@ impl WorldWeather {
                 exposure: 1.0,
                 fog_light: 1.0,
                 ambient_rgb: [0.45, 0.63, 0.86],
+                mid_cloud_cover: 0.0,
+                high_cloud_cover: 0.0,
+                sun_visibility: 1.0,
+                wind_az_deg: 70.0,
                 seed,
             },
             WeatherPreset::RainStorm => Self {
@@ -346,6 +419,10 @@ impl WorldWeather {
                 exposure: 1.0,
                 fog_light: 1.0,
                 ambient_rgb: [0.45, 0.63, 0.86],
+                mid_cloud_cover: 0.0,
+                high_cloud_cover: 0.0,
+                sun_visibility: 1.0,
+                wind_az_deg: 70.0,
                 seed,
             },
             WeatherPreset::WinterSnow => Self {
@@ -368,6 +445,10 @@ impl WorldWeather {
                 exposure: 1.0,
                 fog_light: 1.0,
                 ambient_rgb: [0.45, 0.63, 0.86],
+                mid_cloud_cover: 0.15,
+                high_cloud_cover: 0.5,
+                sun_visibility: 1.0,
+                wind_az_deg: 70.0,
                 seed,
             },
         };
@@ -403,6 +484,7 @@ impl WorldWeather {
         };
         let threshold = coverage_threshold(cover);
         Some(CloudLayer {
+            kind: CloudKind::Low,
             base_km: 0.6 + self.cloud_ceiling.clamp(0.0, 1.0) * 3.0,
             thick_km,
             sigma_t,
@@ -410,6 +492,93 @@ impl WorldWeather {
             threshold,
             scale,
         })
+    }
+
+    /// Planet-space position to wind-aligned layer coordinates: `x` along the wind, `y` across.
+    #[inline]
+    fn wind_frame(&self, p: Vec3) -> (f32, f32) {
+        let (s, c) = self.wind_az_deg.to_radians().sin_cos();
+        (p.x * c + p.y * s, -p.x * s + p.y * c)
+    }
+
+    /// All active cloud layers, lowest first.
+    fn cloud_layers(&self) -> Vec<CloudLayer> {
+        let mut v = Vec::with_capacity(3);
+        if let Some(l) = self.cloud_layer() {
+            v.push(l);
+        }
+        if self.mid_cloud_cover > 0.02 {
+            v.push(CloudLayer {
+                kind: CloudKind::Altocumulus,
+                base_km: 4.2,
+                thick_km: 0.45,
+                sigma_t: 14.0,
+                cumulus: false,
+                threshold: coverage_threshold(self.mid_cloud_cover.clamp(0.0, 1.0)),
+                scale: 1.0,
+            });
+        }
+        if self.high_cloud_cover > 0.02 {
+            v.push(CloudLayer {
+                kind: CloudKind::Cirrus,
+                base_km: 8.5,
+                thick_km: 0.6,
+                sigma_t: 1.6,
+                cumulus: false,
+                threshold: coverage_threshold(self.high_cloud_cover.clamp(0.0, 1.0)),
+                scale: 1.0,
+            });
+        }
+        v
+    }
+
+    /// Altocumulus floccus: cells of a few hundred metres, gathered into patches and streets
+    /// by a low-frequency field whose area fraction follows the layer's cover.
+    fn altocumulus_density(&self, layer: &CloudLayer, p: Vec3, alt: f32, h: f32, detail: bool) -> f32 {
+        let (px, py) = self.wind_frame(p);
+        let qc = Vec3::new(px * 0.06, py * 0.10, 0.0);
+        let w = fbm3(qc * 1.7 + Vec3::new(3.3, 0.7, 0.0), 2, self.seed ^ 0xA1C0) * 0.8;
+        let patch = 0.5 + 0.5 * fbm3(qc + Vec3::new(w, -w, 0.0), 3, self.seed ^ 0xA1C1);
+        let pm = smoothstep(layer.threshold, layer.threshold + 0.12, patch);
+        if pm <= 0.0 {
+            return 0.0;
+        }
+        let qf = Vec3::new(px, py, alt * 2.0) / (0.5 * layer.scale);
+        let cw = fbm3(qf * 0.35, 2, self.seed ^ 0xA1C2) * 0.5;
+        let qw = qf + Vec3::new(cw, -cw, 0.0);
+        // Each fleck is a small heap of sub-cells: main cells plus a 2.7× finer cell field.
+        let cells = worley3_billow(qw, self.seed ^ 0xA1C3) * 0.68
+            + worley3_billow(qw * 2.7 + Vec3::splat(1.9), self.seed ^ 0xA1C6) * 0.32;
+        // Flat base, domed top: the threshold rises with height inside the layer.
+        let base = smoothstep(0.0, 0.12, h);
+        let thr = 0.74 - 0.10 * pm
+            + 0.07 * fbm3(qf * 0.6 + Vec3::splat(7.7), 2, self.seed ^ 0xA1C5)
+            + 0.22 * smoothstep(0.25, 1.0, h);
+        let mut d = smoothstep(thr, thr + 0.10, cells) * base;
+        if d > 0.0 && detail {
+            let e = 0.5 + 0.5 * fbm3(qf * 3.1, 2, self.seed ^ 0xA1C4);
+            d = ((d - (1.0 - e) * 0.45) / 0.55).clamp(0.0, 1.0);
+        }
+        d
+    }
+
+    /// Cirrus: long fibres along the wind (+X), bent by a low-frequency warp, inside broad bands.
+    fn cirrus_density(&self, layer: &CloudLayer, p: Vec3, h: f32, detail: bool) -> f32 {
+        let (px, py) = self.wind_frame(p);
+        // Patches a few tens of km long, so streaks start and stop instead of spanning the sky.
+        let band = 0.5 + 0.5 * fbm3(Vec3::new(px * 0.035, py * 0.06, 0.0), 3, self.seed ^ 0xC1A0);
+        let bm = smoothstep(layer.threshold, layer.threshold + 0.15, band);
+        if bm <= 0.0 {
+            return 0.0;
+        }
+        let lens = (4.0 * h * (1.0 - h)).clamp(0.0, 1.0);
+        // Fibres bend with a low-frequency warp and fray (uncinus hooks) with a finer one.
+        let bend = fbm3(Vec3::new(px * 0.03, py * 0.03, 0.0), 2, self.seed ^ 0xC1A1) * 5.0
+            + fbm3(Vec3::new(px * 0.15, py * 0.15, 0.0), 2, self.seed ^ 0xC1A3) * 0.8;
+        let qs = Vec3::new(px * 0.12, (py + bend) * 1.1, 0.0);
+        let octaves = if detail { 4 } else { 2 };
+        let fib = 0.5 + 0.5 * fbm3(qs, octaves, self.seed ^ 0xC1A2);
+        smoothstep(0.5, 0.82, fib) * bm * lens
     }
 
     /// Cloud density in `[0, 1]` at planet-space position `p` (km). `detail` adds the
@@ -420,8 +589,14 @@ impl WorldWeather {
         if !(0.0..=1.0).contains(&h) {
             return 0.0;
         }
+        match layer.kind {
+            CloudKind::Altocumulus => return self.altocumulus_density(layer, p, alt, h, detail),
+            CloudKind::Cirrus => return self.cirrus_density(layer, p, h, detail),
+            CloudKind::Low => {}
+        }
         // Locally flat layer coordinates; one noise unit is 4 km (times the layer scale).
-        let mut q = Vec3::new(p.x, p.y, alt) * (0.25 / layer.scale);
+        let (px, py) = self.wind_frame(p);
+        let mut q = Vec3::new(px, py, alt) * (0.25 / layer.scale);
         if !layer.cumulus {
             q.x *= 0.55; // stratiform decks stretch along the wind
         }
@@ -470,7 +645,11 @@ impl WorldWeather {
             return None;
         }
         let path = t1 - t0;
-        let n = (24.0 + (path / layer.thick_km * 2.0).min(16.0)) as usize;
+        let n = match layer.kind {
+            CloudKind::Low => (24.0 + (path / layer.thick_km * 2.0).min(16.0)) as usize,
+            CloudKind::Altocumulus => (12.0 + (path / layer.thick_km).min(20.0)) as usize,
+            CloudKind::Cirrus => 8,
+        };
         let dt = path / n as f32;
 
         let sun = sky.sun_dir;
@@ -527,7 +706,10 @@ impl WorldWeather {
             // Deep multiple scattering the octave series cannot reach: diffuse (two-stream)
             // transmission T_d = 1 / (1 + 0.75 (1 - g) τ), weighted toward optically thick regions.
             let diffuse = sun_light * (sun.z.max(0.0) * diffuse_transmission(tau) * (1.0 - (-tau / 8.0).exp()) / PI);
-            let ambient = amb_up * (0.5 * diffuse_transmission(tau_up))
+            // Sky light from above. Single scattering of a uniform hemisphere gives L/2, but in a
+            // conservative medium multiple scattering drives the interior radiance toward the
+            // incident L itself, attenuated by diffuse transmission from the layer top.
+            let ambient = amb_up * (AMBIENT_MS * diffuse_transmission(tau_up))
                 + amb_ground * (0.5 * (1.0 - 0.5 * h));
             let source = sun_light * s_sun + diffuse + ambient;
             let step_t = (-d * layer.sigma_t * dt).exp();
@@ -556,12 +738,13 @@ impl WorldWeather {
         if sun_disk {
             l += sky.sun_disk_radiance(dir);
         }
-        if let Some(layer) = self.cloud_layer() {
-            let jitter = ((dir.x * 1298.98 + dir.y * 7823.3 + dir.z * 3771.9).sin() * 43758.547)
-                .fract()
-                .abs();
-            if let Some(hit) = self.march_clouds(sky, &layer, dir, jitter) {
-                // Air between viewer and cloud: L = T_c·L_sky + (1 − T_c)·L_in + T_air·L_cloud.
+        let jitter = ((dir.x * 1298.98 + dir.y * 7823.3 + dir.z * 3771.9).sin() * 43758.547)
+            .fract()
+            .abs();
+        // Composite far to near: each layer sees everything above it as its background.
+        for layer in self.cloud_layers().iter().rev() {
+            if let Some(hit) = self.march_clouds(sky, layer, dir, jitter) {
+                // Air between viewer and cloud: L = T_c·L_bg + (1 − T_c)·L_in + T_air·L_cloud.
                 let (inscatter, t_air) = sky.aerial_perspective(dir, hit.depth_km);
                 l = l * hit.transmittance + inscatter * (1.0 - hit.transmittance) + t_air * hit.scattered;
             }
@@ -592,7 +775,21 @@ impl WorldWeather {
         let d = rd.normalize_or_zero();
         let d = Vec3::new(d.x, d.y, d.z.max(0.0));
         let d = if d.length_squared() < 1e-8 { Vec3::X } else { d.normalize() };
-        encode_display(self.sky_radiance_with(sky, d, true) * self.exposure)
+        encode_display((self.sky_radiance_with(sky, d, true) + self.sun_glare(sky, d)) * self.exposure)
+    }
+
+    /// Camera glare around the sun (lens and sensor scatter, the "bloom" of the reference
+    /// footage): a narrow core plus a long `1/θ²` tail, scaled by the transmitted sun and by how
+    /// much of the disk is visible through cloud. A camera effect, so it is not part of
+    /// `evaluate_sky_radiance`.
+    pub fn sun_glare(&self, sky: &SkyState, dir: Vec3) -> Vec3 {
+        if self.sun_visibility <= 0.0 {
+            return Vec3::ZERO;
+        }
+        let theta = dir.normalize_or_zero().dot(sky.sun_dir).clamp(-1.0, 1.0).acos();
+        let core = (-theta / GLARE_CORE_RAD).exp() * GLARE_CORE;
+        let tail = GLARE_TAIL / (1.0 + (theta / GLARE_TAIL_RAD).powi(2));
+        sky.sun_transmittance_view * ((core + tail) * self.sun_visibility)
     }
 
     /// Display-encoded distance-fog colour for a view ray `rd`: the aerial-perspective colour of
@@ -620,24 +817,32 @@ impl WorldWeather {
         e_sky *= 2.0 * PI / (n_mu * n_phi) as f32;
         // Mean cloud transmittance over a 15° cone around the sun, so metering tracks cloud
         // cover rather than whether one cloud happens to sit on the disk.
-        let sun_cloud_t = match (sky.sun_dir.z > 0.0, self.cloud_layer()) {
-            (false, _) => 0.0,
-            (true, None) => 1.0,
-            (true, Some(layer)) => {
-                let s = sky.sun_dir;
-                let right = s.cross(Vec3::Z).normalize_or(Vec3::X);
-                let up = right.cross(s);
-                let mut acc = 0.0f32;
-                let n = 12;
-                for k in 0..n {
-                    let a = 2.0 * PI * k as f32 / n as f32;
-                    let r = 15.0f32.to_radians() * if k % 2 == 0 { 1.0 } else { 0.5 };
-                    let d = (s + (right * a.cos() + up * a.sin()) * r.tan()).normalize();
-                    acc += self.march_clouds(&sky, &layer, d, 0.5).map(|h| h.transmittance).unwrap_or(1.0);
-                }
-                acc / n as f32
-            }
+        let layers = self.cloud_layers();
+        let cloud_t = |d: Vec3| -> f32 {
+            layers
+                .iter()
+                .map(|l| self.march_clouds(&sky, l, d, 0.5).map(|h| h.transmittance).unwrap_or(1.0))
+                .product()
         };
+        let sun_cloud_t = if sky.sun_dir.z <= 0.0 {
+            0.0
+        } else if layers.is_empty() {
+            1.0
+        } else {
+            let s = sky.sun_dir;
+            let right = s.cross(Vec3::Z).normalize_or(Vec3::X);
+            let up = right.cross(s);
+            let n = 12;
+            let mut acc = 0.0f32;
+            for k in 0..n {
+                let a = 2.0 * PI * k as f32 / n as f32;
+                let r = 15.0f32.to_radians() * if k % 2 == 0 { 1.0 } else { 0.5 };
+                acc += cloud_t((s + (right * a.cos() + up * a.sin()) * r.tan()).normalize());
+            }
+            acc / n as f32
+        };
+        let sun_vis = if sky.sun_dir.z > -0.02 { cloud_t(sky.sun_dir) } else { 0.0 };
+        self.sun_visibility = sun_vis;
         let e_sun = sky.sun_transmittance_view * sky.sun_dir.z.max(0.0) * sun_cloud_t;
         let e_g = luminance(e_sky + e_sun).max(1e-6);
         self.exposure = EXPOSURE_KEY
@@ -823,5 +1028,81 @@ mod tests {
         }
         assert!(thin >= 5, "too few thin cloud edges sampled: {thin}");
         assert!(brighter * 10 >= thin * 7, "only {brighter}/{thin} thin edges brighter when backlit");
+    }
+
+    #[test]
+    fn twilight_zenith_is_blue() {
+        // Ozone absorption in the red primary keeps the twilight zenith blue, not magenta.
+        for elev in [-1.0f32, -3.0] {
+            let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 7);
+            w.cloud_cover = 0.0;
+            w.mid_cloud_cover = 0.0;
+            w.high_cloud_cover = 0.0;
+            w.sun_elev_deg = elev;
+            let z = w.evaluate_sky_radiance(Vec3::Z);
+            assert!(z.z > z.y && z.y > z.x, "zenith at {elev}° not blue: {z:?}");
+        }
+    }
+
+    #[test]
+    fn upper_layers_track_cover_and_cirrus_stays_thin() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 11);
+        w.cloud_cover = 0.0;
+        w.sun_elev_deg = 40.0;
+        let sky = w.sky();
+        // Fraction of sky directions 25–70° up that a layer covers, and its thickest point.
+        let covered = |w: &WorldWeather, kind: CloudKind| -> (f32, f32) {
+            let layers = w.cloud_layers();
+            let Some(layer) = layers.iter().find(|l| l.kind == kind) else {
+                return (0.0, 1.0);
+            };
+            let (mut hit, mut n, mut min_t) = (0usize, 0usize, 1.0f32);
+            for i in 0..36 {
+                for j in 0..10 {
+                    let az = (i as f32 * 10.0).to_radians();
+                    let el = (25.0 + j as f32 * 5.0).to_radians();
+                    let d = Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+                    n += 1;
+                    if let Some(h) = w.march_clouds(&sky, layer, d, 0.5) {
+                        if h.transmittance < 0.97 {
+                            hit += 1;
+                        }
+                        min_t = min_t.min(h.transmittance);
+                    }
+                }
+            }
+            (hit as f32 / n as f32, min_t)
+        };
+        w.high_cloud_cover = 0.0;
+        w.mid_cloud_cover = 0.2;
+        let (lo, _) = covered(&w, CloudKind::Altocumulus);
+        w.mid_cloud_cover = 0.7;
+        let (hi, _) = covered(&w, CloudKind::Altocumulus);
+        assert!(hi > lo + 0.05, "altocumulus cover 0.2 -> {lo}, 0.7 -> {hi}");
+        w.mid_cloud_cover = 0.0;
+        w.high_cloud_cover = 0.8;
+        let (ci, ci_min_t) = covered(&w, CloudKind::Cirrus);
+        assert!(ci > 0.05, "cirrus at cover 0.8 covers only {ci}");
+        assert!(ci_min_t > 0.3, "cirrus too opaque: min transmittance {ci_min_t}");
+    }
+
+    #[test]
+    fn sun_glare_falls_off_and_hides_behind_cloud() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 3);
+        w.cloud_cover = 0.0;
+        w.mid_cloud_cover = 0.0;
+        w.high_cloud_cover = 0.0;
+        w.sun_elev_deg = 30.0;
+        w.refresh_physical_sky();
+        let sky = w.sky();
+        let at = |deg: f32| {
+            let s = sky.sun_dir;
+            let right = s.cross(Vec3::Z).normalize();
+            luminance(w.sun_glare(&sky, (s + right * deg.to_radians().tan()).normalize()))
+        };
+        assert!(w.sun_visibility > 0.99);
+        assert!(at(1.0) > at(5.0) && at(5.0) > at(20.0) && at(20.0) > 0.0);
+        w.sun_visibility = 0.0;
+        assert_eq!(luminance(w.sun_glare(&sky, sky.sun_dir)), 0.0);
     }
 }

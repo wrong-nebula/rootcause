@@ -64,7 +64,11 @@ impl AtmosphereParams {
             mie_absorption: 0.444e-3 * haze,
             mie_scale_height_km: 1.2,
             mie_g: 0.8,
-            ozone_absorption: Vec3::new(0.650e-3, 1.881e-3, 0.085e-3),
+            // Ozone (Chappuis band) averaged over the display primaries rather than sampled at
+            // 680/550/440 nm: the band peaks near 600 nm, inside the red primary, so red
+            // absorbs more than green. This is what turns the twilight zenith blue instead of
+            // the magenta a 680 nm red sample gives.
+            ozone_absorption: Vec3::new(2.6e-3, 1.881e-3, 0.12e-3),
             ozone_center_km: 25.0,
             ozone_half_width_km: 15.0,
             ground_albedo: 0.3,
