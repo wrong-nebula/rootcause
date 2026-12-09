@@ -464,6 +464,8 @@ pub struct BiomeWorldParams {
     pub high_cover_override: Option<f32>,
     /// Aerosol amount (`1` = standard clear day).
     pub haze_override: Option<f32>,
+    /// Scene time in seconds: clouds drift and evolve.
+    pub time_s: f32,
     pub grid_size: usize,
     pub tex_res: u32,
     pub density: f32,
@@ -485,6 +487,7 @@ impl Default for BiomeWorldParams {
             mid_cover_override: None,
             high_cover_override: None,
             haze_override: None,
+            time_s: 0.0,
             grid_size: 129,
             tex_res: 512,
             density: 1.0,
@@ -1455,6 +1458,7 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
     if let Some(h) = params.haze_override {
         weather.haze = h.clamp(0.1, 12.0);
     }
+    weather.time_s = params.time_s.max(0.0);
     // Re-meter exposure and re-derive the display palette from the physical sky after overrides.
     weather.refresh_physical_sky();
     let highway = BiomeHighway::for_profile(&profile, params.road_override);

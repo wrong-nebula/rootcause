@@ -2989,7 +2989,7 @@ fn evaluate_road_pipeline(
 }
 
 /// Sky overrides shared by the `biome_world` head and its `weather` stage: `cloud_cover`,
-/// `mid_cover`, `high_cover` (`0..=1`) and `haze`.
+/// `mid_cover`, `high_cover` (`0..=1`), `haze` and `time_s` (seconds; clouds drift and evolve).
 fn apply_biome_sky_kwargs(params: &mut BiomeWorldParams, stage: &rootcause_core::dsl::StageCall) {
     if let Some(c) = stage.kw("cloud_cover").and_then(|v| v.as_f32()) {
         params.cloud_cover_override = Some(c);
@@ -3002,6 +3002,9 @@ fn apply_biome_sky_kwargs(params: &mut BiomeWorldParams, stage: &rootcause_core:
     }
     if let Some(h) = stage.kw("haze").and_then(|v| v.as_f32()) {
         params.haze_override = Some(h);
+    }
+    if let Some(t) = stage.kw("time_s").and_then(|v| v.as_f32()) {
+        params.time_s = t;
     }
 }
 

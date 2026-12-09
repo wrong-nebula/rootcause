@@ -64,7 +64,7 @@ twilight, sun below horizon). The author's stated method:
 Previews for this work should stay ≤ 512 px, and builds should run with `cargo build -j 4`, to keep
 the dev machine responsive.
 
-## Status (2026-12-09): steps 1–4 and 6 landed
+## Status (2026-12-09): steps 1–6 landed
 
 - **Atmosphere** — `crates/rootcause-atmo/src/atmosphere.rs`. Transmittance 256×64, multiple
   scattering 32×32, sky view 192×108, all in km with the Earth values above (Mie absorption is
@@ -115,20 +115,28 @@ the dev machine responsive.
 - **Below the horizon** — rays that leave the world downward see the planet's surface through the
   air (`below_horizon_radiance`); in the biome renderer the terrain continues as a plane of the
   biome's ground colour under the same light and fog, so the world edge no longer shows as a band.
+- **Time (step 5)** — `WorldWeather::time_s` moves each layer with its own wind along
+  `wind_az_deg`: low clouds at 2 + 1.4 U m/s, altocumulus at 10 + 1.2 U, cirrus at 22 + 2 U (U the
+  surface `wind_mps`). Low clouds also change shape, drifting through the noise domain by about one
+  cloud size per 15 minutes with faster small-scale churn; altocumulus cells form and fade over
+  about 10 minutes; cirrus is carried unchanged. Cloud shadows and lighting follow, since they are
+  keyed on time. `biome_world(..., time_s=)` and the lookdev's `t=` set it; exposure re-meters per
+  frame, so it adapts gently (about ±0.15 EV in a fair-weather timelapse) as clouds pass the sun.
 - **Sun position** — `biome_world(..., sun_elev=, sun_az=)` (−12°..89°). `jolteon.rs` still clamps
   the exported sun to 8°..75° for the path tracer.
-- **Scene overrides** — `biome_world(..., cloud_cover=, mid_cover=, high_cover=, haze=)`, also on
-  the `weather` stage.
+- **Scene overrides** — `biome_world(..., cloud_cover=, mid_cover=, high_cover=, haze=, time_s=)`,
+  also on the `weather` stage.
 - **Lookdev** — `cargo run --release -p rootcause-atmo --example sky_lookdev -- preset=fair elev=14
   az=200 pitch=3.2 yaw=-13 fov=80 w=620 h=349 out=sky.ppm` (keys: `low` `mid` `high` `haze` `ev`
-  `vig` `seed`). The arguments above reproduce the day reference framing (sun about 15° up, 13° left
+  `vig` `wind` `t` `seed`). The arguments above reproduce the day reference framing (sun about 15° up, 13° left
   of centre, 80° horizontal field of view); `elev=-2.3 yaw=-50 ev=0.5` the dusk one.
 
 Measured against the reference frames with the matched camera (mean sRGB of sky bands, clouds
 included), the dusk sky is within about 10 levels per channel from zenith to horizon; the day sky
 is within about 15, still slightly less saturated at the top and warmer at the horizon near the sun.
 
-What the reference still has that we do not: cloud motion (step 5), crisper cumulus edges, real
+What the reference still has that we do not: crisper cumulus edges (at low cover our cumulus read
+as smooth blobs), real
 materials (the renderer's colours are hand-authored, and a coastal dry-grass headland like the
 reference's has no biome yet), and HDR beyond the renderer's display buffer, which still clamps at
 about 2.7× linear white. At dusk the lit altocumulus come out more saturated than the reference's

@@ -112,6 +112,10 @@ pub struct WorldWeather {
     /// fibres, altocumulus streets and stratiform stretching.
     #[serde(default = "default_wind_az")]
     pub wind_az_deg: f32,
+    /// Seconds since the scene's start: clouds drift with each layer's wind (`cloud_wind_mps`)
+    /// and slowly change shape.
+    #[serde(default)]
+    pub time_s: f32,
     pub seed: u64,
 }
 
@@ -142,6 +146,12 @@ const EXPOSURE_ADAPTATION: f32 = 0.4;
 
 /// Scales irradiance-derived ambient so a clear noon matches the renderer's tuned sky fill.
 const AMBIENT_GAIN: f32 = 1.0;
+
+/// Shape evolution, as drift of the noise domain per second (km-equivalent for the low layer:
+/// about one cloud size per 15 minutes; altocumulus cells about ten minutes).
+const LOW_EVOLVE_PER_S: f32 = 1.0e-3;
+const LOW_DETAIL_CHURN_PER_S: f32 = 1.5e-3;
+const ALTO_EVOLVE_PER_S: f32 = 0.8e-3;
 
 const GLARE_CORE: f32 = 2.0;
 const GLARE_CORE_RAD: f32 = 0.045;
@@ -350,7 +360,7 @@ impl SurfaceLighting {
     }
 }
 
-type LightingKey = [u32; 12];
+type LightingKey = [u32; 14];
 
 fn lighting_cache() -> &'static Mutex<Vec<(LightingKey, Arc<SurfaceLighting>)>> {
     static C: OnceLock<Mutex<Vec<(LightingKey, Arc<SurfaceLighting>)>>> = OnceLock::new();
@@ -435,6 +445,7 @@ impl WorldWeather {
                 high_cloud_cover: 0.55,
                 sun_visibility: 1.0,
                 wind_az_deg: 70.0,
+                time_s: 0.0,
                 seed,
             },
             WeatherPreset::Cloudy => Self {
@@ -461,6 +472,7 @@ impl WorldWeather {
                 high_cloud_cover: 0.25,
                 sun_visibility: 1.0,
                 wind_az_deg: 70.0,
+                time_s: 0.0,
                 seed,
             },
             WeatherPreset::Overcast => Self {
@@ -487,6 +499,7 @@ impl WorldWeather {
                 high_cloud_cover: 0.0,
                 sun_visibility: 1.0,
                 wind_az_deg: 70.0,
+                time_s: 0.0,
                 seed,
             },
             WeatherPreset::FogWhiteout => Self {
@@ -513,6 +526,7 @@ impl WorldWeather {
                 high_cloud_cover: 0.0,
                 sun_visibility: 1.0,
                 wind_az_deg: 70.0,
+                time_s: 0.0,
                 seed,
             },
             WeatherPreset::RainStorm => Self {
@@ -539,6 +553,7 @@ impl WorldWeather {
                 high_cloud_cover: 0.0,
                 sun_visibility: 1.0,
                 wind_az_deg: 70.0,
+                time_s: 0.0,
                 seed,
             },
             WeatherPreset::WinterSnow => Self {
@@ -565,6 +580,7 @@ impl WorldWeather {
                 high_cloud_cover: 0.5,
                 sun_visibility: 1.0,
                 wind_az_deg: 70.0,
+                time_s: 0.0,
                 seed,
             },
         };
@@ -617,6 +633,24 @@ impl WorldWeather {
         (p.x * c + p.y * s, -p.x * s + p.y * c)
     }
 
+    /// Wind speed (m/s) that carries a cloud layer: low clouds ride the boundary-layer wind,
+    /// altocumulus the mid-troposphere, cirrus near the jet, each faster with the surface wind.
+    fn cloud_wind_mps(&self, kind: CloudKind) -> f32 {
+        let u = self.wind_mps.max(0.0);
+        match kind {
+            CloudKind::Low => 2.0 + 1.4 * u,
+            CloudKind::Altocumulus => 10.0 + 1.2 * u,
+            CloudKind::Cirrus => 22.0 + 2.0 * u,
+        }
+    }
+
+    /// Wind-frame position of `p` in a layer's moving air: `(along-wind − drift, across-wind)`.
+    #[inline]
+    fn advected_frame(&self, kind: CloudKind, p: Vec3) -> (f32, f32) {
+        let (px, py) = self.wind_frame(p);
+        (px - self.cloud_wind_mps(kind) * self.time_s * 1e-3, py)
+    }
+
     /// All active cloud layers, lowest first.
     fn cloud_layers(&self) -> Vec<CloudLayer> {
         let mut v = Vec::with_capacity(3);
@@ -651,7 +685,7 @@ impl WorldWeather {
     /// Altocumulus floccus: cells of a few hundred metres, gathered into patches and streets
     /// by a low-frequency field whose area fraction follows the layer's cover.
     fn altocumulus_density(&self, layer: &CloudLayer, p: Vec3, alt: f32, h: f32, detail: bool) -> f32 {
-        let (px, py) = self.wind_frame(p);
+        let (px, py) = self.advected_frame(CloudKind::Altocumulus, p);
         let qc = Vec3::new(px * 0.06, py * 0.10, 0.0);
         let w = fbm3(qc * 1.7 + Vec3::new(3.3, 0.7, 0.0), 2, self.seed ^ 0xA1C0) * 0.8;
         let patch = 0.5 + 0.5 * fbm3(qc + Vec3::new(w, -w, 0.0), 3, self.seed ^ 0xA1C1);
@@ -659,7 +693,8 @@ impl WorldWeather {
         if pm <= 0.0 {
             return 0.0;
         }
-        let qf = Vec3::new(px, py, alt * 2.0) / (0.5 * layer.scale);
+        // Cells form and dissipate over about ten minutes: drift through the noise's third axis.
+        let qf = Vec3::new(px, py, alt * 2.0 + self.time_s * ALTO_EVOLVE_PER_S) / (0.5 * layer.scale);
         let cw = fbm3(qf * 0.35, 2, self.seed ^ 0xA1C2) * 0.5;
         let qw = qf + Vec3::new(cw, -cw, 0.0);
         // Each fleck is a small heap of sub-cells: main cells plus a 2.7× finer cell field.
@@ -680,7 +715,7 @@ impl WorldWeather {
 
     /// Cirrus: long fibres along the wind (+X), bent by a low-frequency warp, inside broad bands.
     fn cirrus_density(&self, layer: &CloudLayer, p: Vec3, h: f32, detail: bool) -> f32 {
-        let (px, py) = self.wind_frame(p);
+        let (px, py) = self.advected_frame(CloudKind::Cirrus, p);
         // Patches a few tens of km long, so streaks start and stop instead of spanning the sky.
         let band = 0.5 + 0.5 * fbm3(Vec3::new(px * 0.035, py * 0.06, 0.0), 3, self.seed ^ 0xC1A0);
         let bm = smoothstep(layer.threshold, layer.threshold + 0.15, band);
@@ -711,8 +746,10 @@ impl WorldWeather {
             CloudKind::Low => {}
         }
         // Locally flat layer coordinates; one noise unit is 4 km (times the layer scale).
-        let (px, py) = self.wind_frame(p);
-        let mut q = Vec3::new(px, py, alt) * (0.25 / layer.scale);
+        let (px, py) = self.advected_frame(CloudKind::Low, p);
+        // Cumulus grow and decay over roughly a quarter of an hour; the small-scale billows churn
+        // faster.
+        let mut q = Vec3::new(px, py, alt + self.time_s * LOW_EVOLVE_PER_S) * (0.25 / layer.scale);
         if !layer.cumulus {
             q.x *= 0.55; // stratiform decks stretch along the wind
         }
@@ -739,8 +776,9 @@ impl WorldWeather {
         if d <= 0.0 || !detail {
             return d;
         }
-        let det = worley3_billow(qw * 5.5 + Vec3::splat(3.1), self.seed ^ 0xC30D) * 0.65
-            + (0.5 + 0.5 * fbm3(qw * 9.0, 2, self.seed ^ 0xC10E)) * 0.35;
+        let churn = Vec3::new(0.0, 0.0, self.time_s * LOW_DETAIL_CHURN_PER_S);
+        let det = worley3_billow(qw * 5.5 + Vec3::splat(3.1) + churn, self.seed ^ 0xC30D) * 0.65
+            + (0.5 + 0.5 * fbm3(qw * 9.0 + churn * 1.6, 2, self.seed ^ 0xC10E)) * 0.35;
         let erode = (1.0 - det) * if layer.cumulus { 0.55 } else { 0.3 };
         ((d - erode) / (1.0 - erode)).clamp(0.0, 1.0)
     }
@@ -949,6 +987,8 @@ impl WorldWeather {
             self.mid_cloud_cover.to_bits(),
             self.high_cloud_cover.to_bits(),
             self.wind_az_deg.to_bits(),
+            self.wind_mps.to_bits(),
+            self.time_s.to_bits(),
             self.exposure.to_bits(),
             self.preset as u32,
             self.seed as u32,
@@ -1416,5 +1456,46 @@ mod tests {
         let e = sky.sky_irradiance_view + sky.sun_transmittance_view * sky.sun_dir.z;
         let ground = luminance(e) * sky.luts.params.ground_albedo / PI * w.fog_light;
         assert!((down / ground - 1.0).abs() < 0.15, "{down} vs Lambert ground {ground}");
+    }
+
+    #[test]
+    fn clouds_drift_with_their_layer_wind() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 21);
+        w.high_cloud_cover = 0.8;
+        let layers = w.cloud_layers();
+        let ci = layers.iter().find(|l| l.kind == CloudKind::Cirrus).unwrap();
+        let (s, c) = w.wind_az_deg.to_radians().sin_cos();
+        let wind = Vec3::new(c, s, 0.0);
+        let t = 300.0;
+        let drift_km = w.cloud_wind_mps(CloudKind::Cirrus) * t * 1e-3;
+        // Cirrus is carried unchanged: the field at time t equals the field at 0, moved downwind.
+        let mut hits = 0;
+        for i in 0..200 {
+            let p = Vec3::new(i as f32 * 0.37 - 30.0, (i % 17) as f32 * 0.9, EARTH_RADIUS_KM + 8.8);
+            w.time_s = 0.0;
+            let d0 = w.cloud_density(ci, p, true);
+            w.time_s = t;
+            // Same altitude downwind (a flat offset would drop with Earth's curvature).
+            let q = (p + wind * drift_km).normalize() * p.length();
+            let dt = w.cloud_density(ci, q, true);
+            assert!((d0 - dt).abs() < 1e-2, "cirrus not advected at {p:?}: {d0} vs {dt}");
+            hits += (d0 > 0.05) as usize;
+        }
+        assert!(hits > 5, "too few cirrus samples: {hits}");
+        // Low clouds move and evolve, but continuously: a second changes almost nothing.
+        let low = w.cloud_layer().unwrap();
+        let (mut tiny, mut big) = (0.0f32, 0.0f32);
+        for i in 0..200 {
+            let p = Vec3::new(i as f32 * 0.23 - 20.0, (i % 13) as f32 * 0.7, EARTH_RADIUS_KM + low.base_km + 0.4);
+            w.time_s = 0.0;
+            let d0 = w.cloud_density(&low, p, true);
+            w.time_s = 1.0;
+            tiny += (w.cloud_density(&low, p, true) - d0).abs();
+            w.time_s = 600.0;
+            big += (w.cloud_density(&low, p, true) - d0).abs();
+        }
+        assert!(big > 10.0 * tiny && big > 1.0, "low layer: 1 s change {tiny}, 10 min change {big}");
+        assert!(w.cloud_wind_mps(CloudKind::Low) < w.cloud_wind_mps(CloudKind::Altocumulus));
+        assert!(w.cloud_wind_mps(CloudKind::Altocumulus) < w.cloud_wind_mps(CloudKind::Cirrus));
     }
 }

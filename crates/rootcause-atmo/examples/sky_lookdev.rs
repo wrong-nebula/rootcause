@@ -5,7 +5,7 @@
 //! Keys (all optional): `preset` `elev` `az` (sun, degrees), `pitch` (camera, default 14),
 //! `yaw` (camera azimuth relative to the sun, default -25; positive turns left), `fov`
 //! (horizontal, default 80), `w` `h` (default 480×270), `low` `mid` `high` (cloud covers),
-//! `haze`, `ev` (exposure compensation, stops), `vig` (corner vignette, 0..1), `seed`, `out`. The ground below the horizon is flat dark grey. Rendering uses 4
+//! `haze`, `wind` (surface wind, m/s), `t` (scene time, s), `ev` (exposure compensation, stops), `vig` (corner vignette, 0..1), `seed`, `out`. The ground below the horizon is flat dark grey. Rendering uses 4
 //! threads; tonemapping matches the biome renderer (exposure, ACES fit, gamma 2.2).
 
 use glam::Vec3;
@@ -29,6 +29,8 @@ fn main() {
     w.mid_cloud_cover = f("mid", w.mid_cloud_cover);
     w.high_cloud_cover = f("high", w.high_cloud_cover);
     w.haze = f("haze", w.haze);
+    w.wind_mps = f("wind", w.wind_mps);
+    w.time_s = f("t", 0.0);
     w.refresh_physical_sky();
     w.exposure *= 2f32.powf(f("ev", 0.0));
     let lt = w.surface_lighting();
