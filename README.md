@@ -212,3 +212,7 @@ Scaffold directly from the standalone CLI binary (or copy from [`integrations/`]
 - **Deep Research Report:** [`docs/research/procedural_nature_deep_research.md`](docs/research/procedural_nature_deep_research.md)
 - **Architecture & Contracts:** [`docs/architecture.md`](docs/architecture.md)
 - **GBNF Grammar:** [`grammar/rootcause_pipe.gbnf`](grammar/rootcause_pipe.gbnf)
+
+## License
+
+MIT. See [`LICENSE`](LICENSE).
