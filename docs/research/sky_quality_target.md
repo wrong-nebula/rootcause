@@ -1,0 +1,90 @@
+# Sky & atmosphere quality target
+
+Reference: two UE5 viewport captures (CineCameraActor, "Lit", fixed camera, cloud time-lapse) of a
+coastal headland — `x-video-2130377618625269824-1` (82 s, sun ~30°, midday) and `-3` (45 s, civil
+twilight, sun below horizon). The author's stated method:
+
+> physically based, Beer–Lambert extinction with raymarched sun shadows, a dual-lobe Henyey–Greenstein
+> phase, multi-octave multiple scattering, and sky ambient and aerial perspective from precomputed
+> atmosphere LUTs.
+
+## What makes the reference read as real
+
+| Observation | Cause |
+|---|---|
+| Strong white aureole around the sun; clouds near the sun glow silver, clouds away from it go blue-grey | Forward HG lobe (g≈0.8) on clouds + Mie phase in the atmosphere; HDR with exposure, no clamp |
+| Sky is several distinct layers: altocumulus floccus patches, cirrus streaks, one low cumulus, a stratocumulus band at the horizon | Multiple cloud layers at different altitudes and noise scales |
+| Thin altocumulus is bright, not grey | Multi-octave multiple scattering (thin media stay luminous) |
+| Distant hills go blue and low contrast; horizon is a bright haze band | Aerial perspective from a froxel/LUT inscatter, not a scalar fog to one colour |
+| Twilight: clouds toward the sun lit orange/pink, clouds opposite grey-blue; a dark horizon cloud band backlit | Sunlight per sample = transmittance LUT at that point (reddened through long air paths); sun below horizon still lights cloud bases at altitude |
+| Twilight: far hills catch orange alpenglow while the foreground is in shadow | Same transmittance-coloured sun on terrain; sky ambient from LUT only |
+| Clouds drift and evolve smoothly over time | Time-parameterised advection + coverage evolution |
+
+## Where Rootcause is today (`crates/rootcause-atmo`)
+
+- **Sky** (`weather.rs::evaluate_sky_rgb`): zenith→horizon colour lerp plus `pow` sun glow. No
+  Rayleigh/Mie/ozone, no transmittance, everything clamped to `[0,1]` (LDR). Every `WeatherPreset` has
+  sun elevation between 24° and 36°, so sunset/twilight cannot be expressed.
+- **Clouds** (`weather.rs`): one slab in normalised units (`r_e = 18`), 14 steps, 2 sun-shadow taps.
+  Shading is a lerp between hand-picked `c_dark`/`c_lit` colours, not radiance. The comment says
+  dual-lobe HG, but the code uses a single lobe (`g = 0.54`) and then clamps it to `0.74..1.48`, which
+  removes the silver lining. No multiple scattering, no sky-driven ambient, horizon handled by a fade.
+- **Neural clouds** (`clouds.rs`): `32×32×16` density grid, 28-step preview, MLP weights set by hand
+  ("analytically distilled"), not trained. The preview renders as a uniform haze (seed 42, coverage
+  0.52). The "Grassi neural" label overstates what it is.
+- **Aerial perspective**: `aerial_fog_factor` is a scalar exponential; colour comes from the horizon
+  constant.
+- **Engine export**: `integrations/unreal5/RootcauseWorldImport.py` sets up no SkyAtmosphere,
+  VolumetricCloud, height fog or sun. The look is lost at the engine boundary.
+
+## Roadmap to the target (in order of payoff)
+
+1. **Physical atmosphere, Hillaire 2020 LUTs, in metres.** Transmittance (256×64), multiple-scattering
+   (32×32), sky-view (192×108), aerial-perspective froxels (32×32×32). Earth defaults: Rayleigh
+   β = (5.802, 13.558, 33.1)·10⁻⁶ m⁻¹, H = 8 km; Mie β_s = 3.996·10⁻⁶, β_a = 4.4·10⁻⁶, H = 1.2 km,
+   g = 0.8; ozone absorption (0.650, 1.881, 0.085)·10⁻⁶, tent centred at 25 km, 30 km wide. All of
+   this is milliseconds on CPU and works in WASM. Allow sun elevation down to −10°.
+2. **HDR end to end.** Return radiance, remove the `[0,1]` clamps, apply exposure + one tonemapper at
+   output only.
+3. **Cloud lighting rewrite.** Physical extinction (σ_t per metre), Beer–Lambert with a 6-tap cone
+   shadow march, dual HG (g₁ = 0.8, g₂ = −0.3, blend 0.7), Wrenninge multi-octave scattering (N = 3,
+   a = b = c = 0.5), ambient from the sky-view LUT (top/bottom), sun colour from the transmittance LUT
+   at the sample's altitude, aerial perspective applied to the cloud's front depth.
+4. **Cloud layers.** Low cumulus/stratocumulus (1–3 km), mid altocumulus (3–5 km, 200–500 m thick,
+   high-frequency floccus erosion), cirrus (7–10 km, 2D flow-advected texture). Presets choose a mix.
+5. **Time.** Add `time_s`: wind advection per layer plus slow coverage/erosion evolution.
+6. **Terrain/vegetation lighting.** Sun = transmittance-coloured; ambient = sky irradiance SH from the
+   LUT; distance haze = froxel inscatter + transmittance.
+7. **Engine export of the same parameters.** UE5 SkyAtmosphere implements the same Hillaire model, so
+   Rayleigh/Mie/ozone/sun parameters transfer 1:1; also VolumetricCloud layer heights/coverage and
+   DirectionalLight. Equivalent setups for Godot 4 and Three.js.
+8. **Neural clouds.** Train the MLP against the step-3 raymarcher as ground truth, or rename it to
+   reflect that its weights are hand-set.
+
+Previews for this work should stay ≤ 512 px, and builds should run with `cargo build -j 4`, to keep
+the dev machine responsive.
+
+## Status (2026-12-09): steps 1–3 landed
+
+- **Atmosphere** — `crates/rootcause-atmo/src/atmosphere.rs`. Transmittance 256×64, multiple
+  scattering 32×32, sky view 192×108, all in km with the Earth values above (Mie absorption is
+  0.444·10⁻⁶ m⁻¹, as in UE's defaults). Aerial perspective is a 12-step march per ray over the LUTs
+  rather than a froxel volume, which is cheaper on the CPU. A 64-entry azimuth ring holds the colour of
+  20 km of near-ground air, which the legacy renderer uses as its fog colour. Base LUTs are cached per
+  haze, sky states per sun direction; a full build is well under 0.2 s.
+- **HDR** — `WorldWeather::evaluate_sky_radiance` returns unclamped radiance relative to unit sun
+  illuminance. `evaluate_sky_rgb` applies a metered exposure (partial adaptation, exponent 0.6) and
+  encodes for the display-referred biome renderer, whose resolve feeds the same linear value to ACES.
+  `refresh_physical_sky` re-derives `sun_rgb`, `ambient_rgb` (metered sky irradiance) and the fog
+  colour, so terrain lighting follows the sky from noon to twilight. The terrain shading itself is
+  still the legacy display-referred model (step 6).
+- **Clouds** — one layer, physical units, Beer–Lambert with a 5-tap sun shadow march, dual HG
+  (0.8 / −0.3, blend 0.7), 4 Wrenninge octaves (a 0.4, b 0.7, c 0.5), a two-stream diffuse term for
+  optically thick cores, sky/ground ambient from the LUTs and aerial perspective at the cloud's mean
+  depth. `cloud_cover` maps onto measured quantiles of the shape field, so it is an area fraction.
+- **Sun position** — `biome_world(..., sun_elev=, sun_az=)` (−12°..89°). `jolteon.rs` still clamps
+  the exported sun to 8°..75° for the path tracer.
+- **Lookdev** — `cargo run --release -p rootcause-atmo --example sky_lookdev -- fair 30 200 out.ppm`.
+
+What the reference still has that we do not: altocumulus and cirrus layers (step 4), cloud motion
+(step 5), and physically based terrain shading (step 6).

@@ -7,7 +7,7 @@
 
 use crate::{encode_rcsi_instances, encode_rgba_png, PrebakedTerrainPbr};
 use glam::{Vec2, Vec3};
-use rootcause_atmo::{WeatherPreset, WorldWeather};
+use rootcause_atmo::{SkyState, WeatherPreset, WorldWeather};
 use rootcause_core::{
     fbm3, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
     TextureImage, Vertex,
@@ -449,6 +449,10 @@ pub struct BiomeWorldParams {
     pub weather_preset: WeatherPreset,
     pub wind_mps_override: Option<f32>,
     pub snow_load_override: Option<f32>,
+    /// Solar elevation in degrees (`-12..=89`); negative values give twilight.
+    pub sun_elev_override: Option<f32>,
+    /// Solar azimuth in degrees.
+    pub sun_az_override: Option<f32>,
     pub grid_size: usize,
     pub tex_res: u32,
     pub density: f32,
@@ -464,6 +468,8 @@ impl Default for BiomeWorldParams {
             weather_preset: WeatherPreset::Fair,
             wind_mps_override: None,
             snow_load_override: None,
+            sun_elev_override: None,
+            sun_az_override: None,
             grid_size: 129,
             tex_res: 512,
             density: 1.0,
@@ -1381,19 +1387,17 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
                 weather.cloud_cover = 0.08;
                 weather.sun_elev_deg = 24.5; // luminous Sahara gold crests + crisp warm 34° slip-face shadows (Ref 6!)
                 weather.sun_az_deg = 118.0;
-                weather.sky_zenith_rgb = [0.08, 0.22, 0.52];
-                weather.sky_horizon_rgb = [0.68, 0.76, 0.88];
+                weather.haze = 0.7; // dry desert air: deep cobalt zenith
             }
             DesertSubBiome::OasisErg => {
                 weather.cloud_cover = 0.14;
                 weather.sun_elev_deg = 22.0; // casts long crisp 3D palm-frond shadows across wind-rippled tan dunes!
                 weather.sun_az_deg = 222.0;
-                weather.sky_zenith_rgb = [0.07, 0.20, 0.48];
-                weather.sky_horizon_rgb = [0.66, 0.74, 0.85];
+                weather.haze = 0.7;
             }
             DesertSubBiome::Gypsum | DesertSubBiome::RedOutback => {
                 weather.cloud_cover = 0.16;
-                weather.sky_zenith_rgb = [0.11, 0.35, 0.72];
+                weather.haze = 0.8;
             }
             DesertSubBiome::Scrub => {
                 weather.cloud_cover = 0.52;
@@ -1402,7 +1406,7 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
     }
     if params.biome == WwfBiome::MontaneGrassland && params.weather_preset == WeatherPreset::Fair {
         weather.cloud_cover = 0.06;
-        weather.sky_zenith_rgb = [0.10, 0.34, 0.72];
+        weather.haze = 0.6; // thin, clean high-altitude air
     }
     if params.biome == WwfBiome::BorealTaiga && params.weather_preset == WeatherPreset::Cloudy {
         // Reference Image 2: low sun casting long spruce shadows across olive clearings under moody cumulus deck!
@@ -1418,6 +1422,14 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
     if let Some(sl) = params.snow_load_override {
         weather.snow_load = sl.clamp(0.0, 1.0);
     }
+    if let Some(e) = params.sun_elev_override {
+        weather.sun_elev_deg = e.clamp(-12.0, 89.0);
+    }
+    if let Some(a) = params.sun_az_override {
+        weather.sun_az_deg = a.rem_euclid(360.0);
+    }
+    // Re-meter exposure and re-derive the display palette from the physical sky after overrides.
+    weather.refresh_physical_sky();
     let highway = BiomeHighway::for_profile(&profile, params.road_override);
 
     // Build real two-scale `directed-desert` Kroy–Sauermann–Herrmann wind-physics erg for Desert biomes!
@@ -2073,6 +2085,7 @@ fn render_terrain_and_water_pass(
     let stats = hf.stats();
     let relief = stats.relief_m.max(1.0);
     let sun = weather.sun_dir();
+    let sky = weather.sky();
     let aspect = width as f32 / height as f32;
     let has_smart_trees = smart_forest.map(|sf| !sf.instances.is_empty()).unwrap_or(false);
     // When real 10,000+ SmartImposter 1-box trees cover the landscape, keep the terrain crisp
@@ -2146,7 +2159,7 @@ fn render_terrain_and_water_pass(
                 let ndv = wn.dot(view).clamp(0.0, 1.0);
                 let fresnel = (0.04 + 0.96 * (1.0 - ndv).powf(4.0)).clamp(0.04, 0.96);
                 let refl_dir = (rd - wn * (2.0 * rd.dot(wn))).normalize();
-                let mut refl_rgb = weather.evaluate_sky_rgb(Vec3::new(
+                let mut refl_rgb = weather.evaluate_sky_rgb_with(&sky, Vec3::new(
                     refl_dir.x,
                     refl_dir.y,
                     refl_dir.z.abs().max(0.012),
@@ -2206,7 +2219,7 @@ fn render_terrain_and_water_pass(
                             base_m[2] * (weather.ambient_strength * 1.0 + ndl * weather.sun_strength * weather.sun_rgb[2]),
                         ];
                         let rfog = weather.aerial_fog_factor(rt + tw * 0.35, (rp.z - wl).max(0.0));
-                        let m_col = lerp3(lit, weather.sky_horizon_rgb, rfog);
+                        let m_col = lerp3(lit, weather.fog_rgb_with(&sky, rd), rfog);
                         refl_rgb = lerp3(m_col, refl_rgb, (w_rough * 1.4).clamp(0.14, 0.62));
                     }
                 }
@@ -2259,7 +2272,7 @@ fn render_terrain_and_water_pass(
                 }
 
                 let fog = weather.aerial_fog_factor(tw, 0.0);
-                c_row[px] = lerp3(col, weather.sky_horizon_rgb, fog);
+                c_row[px] = lerp3(col, weather.fog_rgb_with(&sky, rd), fog);
                 // Convert ray distance `tw` to forward camera-space depth `z` so 3D triangle rasterizer Z-tests cleanly!
                 d_row[px] = (wp - cam.pos).dot(cam.forward);
             } else if let Some((tt, hp)) = t_hit_ter {
@@ -2416,11 +2429,7 @@ fn render_terrain_and_water_pass(
                 let shadow = sh_ter * sh_3d * sh_imp * c_sh;
 
                 let sky_fill = 0.66 + 0.34 * nrm.z;
-                let amb = [
-                    weather.sky_horizon_rgb[0] * 0.60 + weather.sky_zenith_rgb[0] * 0.40,
-                    weather.sky_horizon_rgb[1] * 0.60 + weather.sky_zenith_rgb[1] * 0.40,
-                    weather.sky_horizon_rgb[2] * 0.60 + weather.sky_zenith_rgb[2] * 0.40,
-                ];
+                let amb = weather.ambient_rgb;
                 if snow_amt > 0.2 {
                     alb[2] = (alb[2] + 0.02 * snow_amt).min(1.0);
                 }
@@ -2461,13 +2470,12 @@ fn render_terrain_and_water_pass(
                 }
 
                 let fog = weather.aerial_fog_factor(tt, (hp.z - stats.min_z_m).max(0.0));
-                let fog_col = if matches!(profile.biome, WwfBiome::Desert)
-                    && weather.preset == WeatherPreset::Fair
-                {
-                    lerp3(weather.sky_horizon_rgb, [0.91, 0.85, 0.74], 0.52)
-                } else {
-                    weather.sky_horizon_rgb
-                };
+                let fog_col = fog_rgb(
+                    weather,
+                    &sky,
+                    rd,
+                    matches!(profile.biome, WwfBiome::Desert) && weather.preset == WeatherPreset::Fair,
+                );
                 let mut final_c = lerp3(col, fog_col, fog);
                 // Subtle volumetric cloud-gap crepuscular sun shafts (Mie forward scatter through cloud breaks!)
                 if !is_fjord_mode
@@ -2502,7 +2510,7 @@ fn render_terrain_and_water_pass(
                 c_row[px] = final_c;
                 d_row[px] = (hp - cam.pos).dot(cam.forward);
             } else {
-                c_row[px] = weather.evaluate_sky_rgb(rd);
+                c_row[px] = weather.evaluate_sky_rgb_with(&sky, rd);
                 d_row[px] = cam.max_dist;
             }
         }
@@ -2673,16 +2681,9 @@ fn rasterize_3d_flora_instance(
     let (sy, cy) = yaw_rad.sin_cos();
     let sun = weather.sun_dir();
     let c_sh = cloud_ground_shadow(weather, pos.x, pos.y);
-    let amb = [
-        weather.sky_horizon_rgb[0] * 0.58 + weather.sky_zenith_rgb[0] * 0.42,
-        weather.sky_horizon_rgb[1] * 0.58 + weather.sky_zenith_rgb[1] * 0.42,
-        weather.sky_horizon_rgb[2] * 0.58 + weather.sky_zenith_rgb[2] * 0.42,
-    ];
-    let fog_col = if is_desert_fog && weather.preset == WeatherPreset::Fair {
-        lerp3(weather.sky_horizon_rgb, [0.91, 0.85, 0.74], 0.52)
-    } else {
-        weather.sky_horizon_rgb
-    };
+    let amb = weather.ambient_rgb;
+    let sky = weather.sky();
+    let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
     let w_f = (width - 1) as f32;
     let h_f = (height - 1) as f32;
     let z_near = 0.28f32;
@@ -2904,7 +2905,7 @@ fn rasterize_3d_flora_instance(
 
                         let dist = wp.distance(cam.pos);
                         let fog = weather.aerial_fog_factor(dist, (wp.z - pos.z).max(0.0));
-                        color_buf[idx] = lerp3(col, fog_col, fog);
+                        color_buf[idx] = lerp3(col, fog_rgb(weather, &sky, wp - cam.pos, desert_fog_tint), fog);
                         depth_buf[idx] = z;
                     }
                 }
@@ -3999,16 +4000,9 @@ fn render_smart_imposter_forest_pass(
 
     let sun = weather.sun_dir();
     let aspect = width as f32 / height as f32;
-    let amb = [
-        weather.sky_horizon_rgb[0] * 0.58 + weather.sky_zenith_rgb[0] * 0.42,
-        weather.sky_horizon_rgb[1] * 0.58 + weather.sky_zenith_rgb[1] * 0.42,
-        weather.sky_horizon_rgb[2] * 0.58 + weather.sky_zenith_rgb[2] * 0.42,
-    ];
-    let fog_col = if is_desert_fog && weather.preset == WeatherPreset::Fair {
-        lerp3(weather.sky_horizon_rgb, [0.91, 0.85, 0.74], 0.52)
-    } else {
-        weather.sky_horizon_rgb
-    };
+    let amb = weather.ambient_rgb;
+    let sky = weather.sky();
+    let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
     let visible_slice = visible.as_slice();
 
     let shade_band = |y0: usize, y1: usize, c_band: &mut [[f32; 3]], d_band: &mut [f32]| {
@@ -4137,7 +4131,7 @@ fn render_smart_imposter_forest_pass(
                     }
 
                     let fog = weather.aerial_fog_factor(t_world, (wp.z - min_z_m).max(0.0));
-                    c_band[idx_local] = lerp3(col, fog_col, fog);
+                    c_band[idx_local] = lerp3(col, fog_rgb(weather, &sky, wp - cam.pos, desert_fog_tint), fog);
                     d_band[idx_local] = z_cam;
                 }
             }
@@ -4934,6 +4928,18 @@ impl MeshProto {
     #[inline]
     fn mesh_ref(&self) -> &FloraMesh {
         &self.mesh
+    }
+}
+
+/// Direction-dependent distance-fog colour from the physical sky, optionally tinted toward
+/// desert dust.
+#[inline]
+fn fog_rgb(weather: &WorldWeather, sky: &SkyState, dir: Vec3, desert_tint: bool) -> [f32; 3] {
+    let base = weather.fog_rgb_with(sky, dir);
+    if desert_tint {
+        lerp3(base, [0.91, 0.85, 0.74], 0.52)
+    } else {
+        base
     }
 }
 

@@ -1,12 +1,15 @@
-//! `rootcause-atmo` — Wind-sculpted snowpack/sastrugi/lee-drifts, Whiteout Polar Station
+//! `rootcause-atmo` — Physically based sky (Hillaire 2020 LUTs) with a lit volumetric cloud deck,
+//! wind-sculpted snowpack/sastrugi/lee-drifts, Whiteout Polar Station
 //! overcast lux/SH lighting, Grassi 512-MAC Neural Volumetric Clouds, Inline Snow SSS MLP,
 //! and Inline Impostor Relight Residual MLP.
 
+pub mod atmosphere;
 pub mod clouds;
 pub mod neural_mlps;
 pub mod snow;
 pub mod weather;
 
+pub use atmosphere::{base_luts, sky_state, AtmosphereParams, BaseLuts, SkyState};
 pub use clouds::{CloudFieldReport, GeneratedNeuralClouds, NeuralCloudParams};
 pub use neural_mlps::{
     build_grassi_cloud_mlp_512mac, build_impostor_relight_mlp, build_snow_sss_mlp, CompactMlp,

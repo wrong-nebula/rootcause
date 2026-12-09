@@ -3042,6 +3042,12 @@ fn evaluate_biome_world_pipeline(
     if let Some(sl) = head.kw("snow_load").and_then(|v| v.as_f32()) {
         params.snow_load_override = Some(sl);
     }
+    if let Some(e) = head.kw("sun_elev").and_then(|v| v.as_f32()) {
+        params.sun_elev_override = Some(e);
+    }
+    if let Some(az) = head.kw("sun_az").and_then(|v| v.as_f32()) {
+        params.sun_az_override = Some(az);
+    }
 
     for stage in &pipeline.stages[1..] {
         match stage.name.as_str() {
@@ -3059,6 +3065,12 @@ fn evaluate_biome_world_pipeline(
                 }
                 if let Some(sl) = stage.kw("snow_load").and_then(|v| v.as_f32()) {
                     params.snow_load_override = Some(sl);
+                }
+                if let Some(e) = stage.kw("sun_elev").and_then(|v| v.as_f32()) {
+                    params.sun_elev_override = Some(e);
+                }
+                if let Some(az) = stage.kw("sun_az").and_then(|v| v.as_f32()) {
+                    params.sun_az_override = Some(az);
                 }
             }
             other => return Err(format!("unknown biome_world pipe stage `{other}`")),
