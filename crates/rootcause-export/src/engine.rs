@@ -376,9 +376,11 @@ impl RootcauseSession {
                 }))
             }
             "reset" => {
-                self.undo_stack.push(self.current.clone());
-                self.redo_stack.clear();
                 self.current = SceneSnapshot::default();
+                self.tx_stack.clear();
+                self.undo_stack.clear();
+                self.redo_stack.clear();
+                self.anon_counter = 0;
                 Ok(json!({ "ok": true, "op": "reset", "assets": [] }))
             }
             "status" => Ok(json!({
@@ -3200,4 +3202,26 @@ fn scots_pine_habit(
         habit.set(k, v)?;
     }
     Ok(Some(habit))
+}
+
+#[cfg(test)]
+mod reset_tests {
+    use super::*;
+
+    #[test]
+    fn reset_clears_scene_tx_undo_redo_and_counter() {
+        let mut session = RootcauseSession::new();
+        session.eval_script("seed(11)\nb = rock(seed=3)").unwrap();
+        session.tx("begin").unwrap();
+        session.eval_script("seed(19)").unwrap();
+        session.tx("reset").unwrap();
+
+        let status = session.tx("status").unwrap();
+        assert_eq!(status["assets"].as_array().unwrap().len(), 0);
+        assert_eq!(status["tx_depth"].as_u64(), Some(0));
+        assert_eq!(status["undo_depth"].as_u64(), Some(0));
+        assert_eq!(status["redo_depth"].as_u64(), Some(0));
+        assert!(session.tx("undo").is_err());
+        assert!(session.tx("rollback").is_err());
+    }
 }
