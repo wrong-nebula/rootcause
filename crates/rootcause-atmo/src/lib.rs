@@ -18,7 +18,10 @@ pub use snow::{
     simulate_snow_field, GeneratedSnowField, OvercastWhiteoutLighting, SnowFieldParams,
     SnowFieldReport,
 };
-pub use weather::{aces_filmic, encode_display, WeatherPreset, WorldWeather};
+pub use weather::{
+    aces_filmic, albedo_to_linear, decode_display, encode_display, SurfaceLighting, WeatherPreset,
+    WorldWeather,
+};
 
 #[cfg(test)]
 mod tests {

@@ -31,6 +31,14 @@ fn main() {
     w.haze = f("haze", w.haze);
     w.refresh_physical_sky();
     w.exposure *= 2f32.powf(f("ev", 0.0));
+    let lt = w.surface_lighting();
+    eprintln!(
+        "lighting: E_sun {:?}  E_sky(up) {:?}  E_sky(side, toward sun) {:?}  cloud T {:.2}",
+        lt.sun_irradiance.to_array(),
+        lt.sky_irradiance(Vec3::Z).to_array(),
+        lt.sky_irradiance(Vec3::new(lt.sun_dir.x, lt.sun_dir.y, 0.0).normalize()).to_array(),
+        lt.mean_cloud_transmittance
+    );
     eprintln!(
         "exposure {:.3}  sun_vis {:.2}  sun_rgb {:?}  ambient {:?}  zenith {:?}",
         w.exposure,

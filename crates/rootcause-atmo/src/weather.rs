@@ -9,7 +9,7 @@ use glam::Vec3;
 use rootcause_core::fbm3;
 use serde::{Deserialize, Serialize};
 use std::f32::consts::PI;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Canonical dynamic weather archetypes (matching 4-way fjord & winter alpine benchmarks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -244,6 +244,122 @@ pub fn aces_filmic(c: [f32; 3]) -> [f32; 3] {
     let o = mv(&OUT, [fit(a[0]), fit(a[1]), fit(a[2])]);
     [o[0].clamp(0.0, 1.0), o[1].clamp(0.0, 1.0), o[2].clamp(0.0, 1.0)]
 }
+
+/// Display-encoded albedo (the renderer's material colours) to linear reflectance.
+#[inline]
+pub fn albedo_to_linear(c: [f32; 3]) -> Vec3 {
+    Vec3::new(c[0].max(0.0).powf(2.2), c[1].max(0.0).powf(2.2), c[2].max(0.0).powf(2.2))
+}
+
+/// Inverse of `encode_display`: the linear (exposed) radiance a display-encoded value stands for.
+#[inline]
+pub fn decode_display(c: [f32; 3]) -> Vec3 {
+    albedo_to_linear(c) * 1.18
+}
+
+/// Physically based lighting for opaque surfaces under a `WorldWeather`, in exposed linear
+/// radiance units (what `encode_display` takes). Built from the same atmosphere and cloud layers
+/// as the sky, so terrain lighting, sky colour and cloud shadows agree.
+pub struct SurfaceLighting {
+    /// Direction toward the sun (Z-up).
+    pub sun_dir: Vec3,
+    /// Exposed solar irradiance on a plane facing the sun, before cloud and terrain shadowing.
+    pub sun_irradiance: Vec3,
+    /// Second-order spherical harmonics of exposed sky radiance over the upper hemisphere
+    /// (clouds included, no solar disk; zero below the horizon).
+    sh: [Vec3; 9],
+    /// Exposed horizontal irradiance on the ground (sky plus mean cloud-shadowed sun).
+    pub ground_irradiance: Vec3,
+    /// Albedo of the ground assumed by `sky_irradiance`.
+    pub ground_albedo: f32,
+    /// Cloud transmittance toward the sun on a ground grid centred on the world origin.
+    shadow: Vec<f32>,
+    shadow_res: usize,
+    shadow_half_m: f32,
+    /// Mean of `shadow`; used outside the grid.
+    pub mean_cloud_transmittance: f32,
+}
+
+const SH_C0: f32 = 0.282_095;
+const SH_C1: f32 = 0.488_603;
+const SH_C2: f32 = 1.092_548;
+const SH_C3: f32 = 0.315_392;
+const SH_C4: f32 = 0.546_274;
+
+#[inline]
+fn sh9(d: Vec3) -> [f32; 9] {
+    [
+        SH_C0,
+        SH_C1 * d.y,
+        SH_C1 * d.z,
+        SH_C1 * d.x,
+        SH_C2 * d.x * d.y,
+        SH_C2 * d.y * d.z,
+        SH_C3 * (3.0 * d.z * d.z - 1.0),
+        SH_C2 * d.x * d.z,
+        SH_C4 * (d.x * d.x - d.y * d.y),
+    ]
+}
+
+impl SurfaceLighting {
+    /// Exposed irradiance from sky and ground on a surface with normal `n`, for a ground of the
+    /// default albedo.
+    pub fn sky_irradiance(&self, n: Vec3) -> Vec3 {
+        self.irradiance_over(n, Vec3::splat(self.ground_albedo))
+    }
+
+    /// Exposed irradiance on a surface with normal `n` above a Lambertian ground of linear
+    /// `ground_albedo`: the sky through Ramamoorthi and Hanrahan's clamped-cosine convolution of
+    /// its radiance SH, plus the ground's exact view factor `(1 − n_z) / 2`.
+    pub fn irradiance_over(&self, n: Vec3, ground_albedo: Vec3) -> Vec3 {
+        const A: [f32; 9] = [PI, 2.0 * PI / 3.0, 2.0 * PI / 3.0, 2.0 * PI / 3.0, PI / 4.0, PI / 4.0, PI / 4.0, PI / 4.0, PI / 4.0];
+        let n = n.normalize_or(Vec3::Z);
+        let y = sh9(n);
+        let mut e = Vec3::ZERO;
+        for i in 0..9 {
+            e += self.sh[i] * (A[i] * y[i]);
+        }
+        e.max(Vec3::ZERO) + ground_albedo * self.ground_irradiance * (0.5 * (1.0 - n.z))
+    }
+
+    /// Transmittance of the cloud layers toward the sun from ground point `(x_m, y_m)` (metres,
+    /// world origin under the viewer).
+    pub fn cloud_shadow(&self, x_m: f32, y_m: f32) -> f32 {
+        let n = self.shadow_res;
+        if n == 0 {
+            return self.mean_cloud_transmittance;
+        }
+        let u = (x_m / self.shadow_half_m * 0.5 + 0.5) * (n - 1) as f32;
+        let v = (y_m / self.shadow_half_m * 0.5 + 0.5) * (n - 1) as f32;
+        if !(0.0..=(n - 1) as f32).contains(&u) || !(0.0..=(n - 1) as f32).contains(&v) {
+            return self.mean_cloud_transmittance;
+        }
+        let (i, j) = ((u as usize).min(n - 2), (v as usize).min(n - 2));
+        let (fu, fv) = (u - i as f32, v - j as f32);
+        let at = |a: usize, b: usize| self.shadow[b * n + a];
+        let top = at(i, j) + (at(i + 1, j) - at(i, j)) * fu;
+        let bot = at(i, j + 1) + (at(i + 1, j + 1) - at(i, j + 1)) * fu;
+        top + (bot - top) * fv
+    }
+
+    /// Exposed radiance of a Lambertian surface: `albedo / π × (E_sun · sun_term + E_sky(n) · sky_vis)`.
+    /// `sun_term` carries N·L and every sun shadow; `sky_vis` is ambient occlusion.
+    #[inline]
+    pub fn lambert(&self, albedo: Vec3, n: Vec3, sun_term: f32, sky_vis: f32) -> Vec3 {
+        albedo * ((self.sun_irradiance * sun_term.max(0.0) + self.sky_irradiance(n) * sky_vis) / PI)
+    }
+}
+
+type LightingKey = [u32; 12];
+
+fn lighting_cache() -> &'static Mutex<Vec<(LightingKey, Arc<SurfaceLighting>)>> {
+    static C: OnceLock<Mutex<Vec<(LightingKey, Arc<SurfaceLighting>)>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Ground cloud-shadow grid: half extent and resolution (125 m cells).
+const CLOUD_SHADOW_HALF_M: f32 = 8000.0;
+const CLOUD_SHADOW_RES: usize = 129;
 
 /// Encode linear radiance for the display-referred renderer, whose resolve applies
 /// `v^2.2 × 1.18` before ACES; values round-trip exactly up to the `1.45` storage clamp.
@@ -757,6 +873,12 @@ impl WorldWeather {
         l
     }
 
+    /// `evaluate_sky_radiance` with a sky state fetched once by the caller, optionally without
+    /// the solar disk (for reflections that add the sun as a specular lobe).
+    pub fn sky_radiance_at(&self, sky: &SkyState, rd: Vec3, sun_disk: bool) -> Vec3 {
+        self.sky_radiance_with(sky, rd.normalize_or(Vec3::Z), sun_disk)
+    }
+
     /// HDR sky radiance along `rd` (Z-up), relative to unit solar illuminance: precomputed
     /// atmosphere, solar disk and the lit cloud deck with aerial perspective. No exposure applied.
     pub fn evaluate_sky_radiance(&self, rd: Vec3) -> Vec3 {
@@ -765,17 +887,33 @@ impl WorldWeather {
 
     /// Display-encoded sky colour for the legacy display-referred renderer: `evaluate_sky_radiance`
     /// times `exposure`, encoded so that the renderer's resolve feeds the same linear value to
-    /// its ACES curve. Rays below the horizon return the horizon colour.
+    /// its ACES curve. Rays below the horizon see the planet's surface through the air.
     pub fn evaluate_sky_rgb(&self, rd: Vec3) -> [f32; 3] {
         self.evaluate_sky_rgb_with(&self.sky(), rd)
     }
 
     /// `evaluate_sky_rgb` with a sky state fetched once by the caller (per-pixel loops).
     pub fn evaluate_sky_rgb_with(&self, sky: &SkyState, rd: Vec3) -> [f32; 3] {
-        let d = rd.normalize_or_zero();
-        let d = Vec3::new(d.x, d.y, d.z.max(0.0));
-        let d = if d.length_squared() < 1e-8 { Vec3::X } else { d.normalize() };
-        encode_display((self.sky_radiance_with(sky, d, true) + self.sun_glare(sky, d)) * self.exposure)
+        let d = rd.normalize_or(Vec3::X);
+        let l = if d.z < 0.0 {
+            self.below_horizon_radiance(sky, d)
+        } else {
+            self.sky_radiance_with(sky, d, true)
+        };
+        encode_display((l + self.sun_glare(sky, d)) * self.exposure)
+    }
+
+    /// Radiance along a ray that leaves the modelled world below the horizon: the air down to the
+    /// planet's surface plus that surface (albedo `ground_albedo`, lit by the sun and sky and
+    /// dimmed by the clouds like the fog), seen through the air in between.
+    pub fn below_horizon_radiance(&self, sky: &SkyState, d: Vec3) -> Vec3 {
+        let (l_in, t, hit_ground) = sky.luts.integrate(SkyState::view_origin(), d, sky.sun_dir, 1.0e4, 10);
+        // `integrate` already adds the sunlit ground; add what the sky lights it with.
+        let mut l = l_in;
+        if hit_ground {
+            l += t * sky.sky_irradiance_view * (sky.luts.params.ground_albedo / PI);
+        }
+        l * self.fog_light
     }
 
     /// Camera glare around the sun (lens and sensor scatter, the "bloom" of the reference
@@ -797,6 +935,122 @@ impl WorldWeather {
     /// air is in the Earth's shadow), dimmed by `fog_light` under clouds, with exposure applied.
     pub fn fog_rgb_with(&self, sky: &SkyState, rd: Vec3) -> [f32; 3] {
         encode_display(sky.fog_radiance(rd) * (self.fog_light * self.exposure))
+    }
+
+    /// Physically based surface lighting for this weather (cached per state). Call after
+    /// `refresh_physical_sky`, since it bakes in the current exposure.
+    pub fn surface_lighting(&self) -> Arc<SurfaceLighting> {
+        let key: LightingKey = [
+            self.sun_elev_deg.to_bits(),
+            self.sun_az_deg.to_bits(),
+            self.haze.to_bits(),
+            self.cloud_cover.to_bits(),
+            self.cloud_ceiling.to_bits(),
+            self.mid_cloud_cover.to_bits(),
+            self.high_cloud_cover.to_bits(),
+            self.wind_az_deg.to_bits(),
+            self.exposure.to_bits(),
+            self.preset as u32,
+            self.seed as u32,
+            (self.seed >> 32) as u32,
+        ];
+        if let Some((_, l)) = lighting_cache().lock().unwrap().iter().find(|(k, _)| *k == key) {
+            return l.clone();
+        }
+        let l = Arc::new(self.build_surface_lighting());
+        let mut c = lighting_cache().lock().unwrap();
+        if c.len() >= 8 {
+            c.remove(0);
+        }
+        c.push((key, l.clone()));
+        l
+    }
+
+    fn build_surface_lighting(&self) -> SurfaceLighting {
+        let sky = self.sky();
+        let sun = sky.sun_dir;
+        let layers = self.cloud_layers();
+
+        // Cloud shadow on the ground: optical depth of every layer along the sun ray.
+        let res = if layers.is_empty() || sun.z <= 0.0 { 0 } else { CLOUD_SHADOW_RES };
+        let mut shadow = vec![1.0f32; res * res];
+        for j in 0..res {
+            for i in 0..res {
+                let x = (i as f32 / (res - 1) as f32 * 2.0 - 1.0) * CLOUD_SHADOW_HALF_M;
+                let y = (j as f32 / (res - 1) as f32 * 2.0 - 1.0) * CLOUD_SHADOW_HALF_M;
+                shadow[j * res + i] = self.cloud_transmittance_toward_sun(&layers, x, y, sun);
+            }
+        }
+        let mean_t = if sun.z <= 0.0 {
+            0.0
+        } else if res == 0 {
+            1.0
+        } else {
+            shadow.iter().sum::<f32>() / shadow.len() as f32
+        };
+
+        // Radiance SH: clouded sky over the upper hemisphere, lit ground below.
+        let (n_mu, n_phi) = (8usize, 16usize);
+        let mut sh = [Vec3::ZERO; 9];
+        let mut e_sky = Vec3::ZERO;
+        let dw = 2.0 * PI / (n_mu * n_phi) as f32; // each hemisphere sample's solid angle
+        for a in 0..n_mu {
+            let mu = (a as f32 + 0.5) / n_mu as f32;
+            let s = (1.0 - mu * mu).sqrt();
+            for b in 0..n_phi {
+                let phi = 2.0 * PI * (b as f32 + 0.5) / n_phi as f32;
+                let d = Vec3::new(s * phi.cos(), s * phi.sin(), mu);
+                let l = self.sky_radiance_with(&sky, d, false);
+                e_sky += l * (mu * dw);
+                let y = sh9(d);
+                for k in 0..9 {
+                    sh[k] += l * (y[k] * dw);
+                }
+            }
+        }
+        let e_ground = e_sky + sky.sun_transmittance_view * (sun.z.max(0.0) * mean_t);
+        for c in sh.iter_mut() {
+            *c *= self.exposure;
+        }
+        SurfaceLighting {
+            sun_dir: sun,
+            sun_irradiance: sky.sun_transmittance_view * self.exposure,
+            sh,
+            ground_irradiance: e_ground * self.exposure,
+            ground_albedo: sky.luts.params.ground_albedo,
+            shadow,
+            shadow_res: res,
+            shadow_half_m: CLOUD_SHADOW_HALF_M,
+            mean_cloud_transmittance: mean_t,
+        }
+    }
+
+    /// Transmittance of `layers` along the sun ray from ground point `(x_m, y_m)`.
+    fn cloud_transmittance_toward_sun(&self, layers: &[CloudLayer], x_m: f32, y_m: f32, sun: Vec3) -> f32 {
+        let p0 = Vec3::new(x_m * 1e-3, y_m * 1e-3, EARTH_RADIUS_KM + 0.01);
+        let mut tau = 0.0f32;
+        for layer in layers {
+            let r0 = EARTH_RADIUS_KM + layer.base_km;
+            let (Some(a), Some(b)) = (ray_sphere(p0, sun, r0), ray_sphere(p0, sun, r0 + layer.thick_km)) else {
+                continue;
+            };
+            let (t0, t1) = (a.1, b.1.min(a.1 + 25.0));
+            if t1 <= t0 {
+                continue;
+            }
+            let n = 10;
+            let dt = (t1 - t0) / n as f32;
+            for k in 0..n {
+                let p = p0 + sun * (t0 + (k as f32 + 0.5) * dt);
+                tau += self.cloud_density(layer, p, false) * layer.sigma_t * dt;
+            }
+            if tau > 12.0 {
+                break;
+            }
+        }
+        // Delta scaling: cloud particles scatter most light forward by a few degrees, which still
+        // lands like direct sun, so the beam's effective optical depth is τ (1 − g²).
+        (-tau * (1.0 - CLOUD_G_FORWARD * CLOUD_G_FORWARD)).exp()
     }
 
     /// Re-meter exposure and re-derive the display palette (`sky_zenith_rgb`, `sky_horizon_rgb`,
@@ -841,7 +1095,9 @@ impl WorldWeather {
             }
             acc / n as f32
         };
-        let sun_vis = if sky.sun_dir.z > -0.02 { cloud_t(sky.sun_dir) } else { 0.0 };
+        // Disk visibility: the cloud layers, then the height fog along the sun ray.
+        let fog_tau = self.fog_density * self.fog_height_m / sky.sun_dir.z.max(0.05);
+        let sun_vis = if sky.sun_dir.z > -0.02 { cloud_t(sky.sun_dir) * (-fog_tau).exp() } else { 0.0 };
         self.sun_visibility = sun_vis;
         let e_sun = sky.sun_transmittance_view * sky.sun_dir.z.max(0.0) * sun_cloud_t;
         let e_g = luminance(e_sky + e_sun).max(1e-6);
@@ -1100,9 +1356,65 @@ mod tests {
             let right = s.cross(Vec3::Z).normalize();
             luminance(w.sun_glare(&sky, (s + right * deg.to_radians().tan()).normalize()))
         };
-        assert!(w.sun_visibility > 0.99);
+        // Clear sky: only the thin fair-weather height fog dims the disk.
+        assert!(w.sun_visibility > 0.8 && w.sun_visibility < 1.0, "{}", w.sun_visibility);
         assert!(at(1.0) > at(5.0) && at(5.0) > at(20.0) && at(20.0) > 0.0);
         w.sun_visibility = 0.0;
         assert_eq!(luminance(w.sun_glare(&sky, sky.sun_dir)), 0.0);
+    }
+
+    #[test]
+    fn surface_lighting_matches_the_sky_it_comes_from() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 5);
+        w.cloud_cover = 0.0;
+        w.mid_cloud_cover = 0.0;
+        w.high_cloud_cover = 0.0;
+        w.sun_elev_deg = 35.0;
+        w.refresh_physical_sky();
+        let sky = w.sky();
+        let lt = w.surface_lighting();
+        // Clear sky: no cloud shadow anywhere; the sun is the transmitted sun, exposed.
+        assert_eq!(lt.mean_cloud_transmittance, 1.0);
+        assert_eq!(lt.cloud_shadow(1234.0, -987.0), 1.0);
+        assert!((lt.sun_irradiance - sky.sun_transmittance_view * w.exposure).abs().max_element() < 1e-4);
+        // SH sky irradiance on a horizontal plane agrees with the LUT's irradiance.
+        let sh = luminance(lt.sky_irradiance(Vec3::Z));
+        let lut = luminance(sky.sky_irradiance_view * w.exposure);
+        assert!((sh / lut - 1.0).abs() < 0.2, "SH {sh} vs LUT {lut}");
+        // Facing down sees only the ground; facing the sun's side of the sky beats the far side.
+        let down = lt.irradiance_over(-Vec3::Z, Vec3::splat(0.5));
+        assert!((luminance(down) / luminance(lt.ground_irradiance * 0.5) - 1.0).abs() < 0.15, "{down:?}");
+        let s = Vec3::new(lt.sun_dir.x, lt.sun_dir.y, 0.0).normalize();
+        assert!(luminance(lt.sky_irradiance(s)) > luminance(lt.sky_irradiance(-s)));
+    }
+
+    #[test]
+    fn cloud_shadows_follow_cover() {
+        let mean_t = |preset: WeatherPreset| {
+            let mut w = WorldWeather::from_preset(preset, 9);
+            w.sun_elev_deg = 40.0;
+            w.refresh_physical_sky();
+            w.surface_lighting().mean_cloud_transmittance
+        };
+        let (fair, overcast) = (mean_t(WeatherPreset::Fair), mean_t(WeatherPreset::Overcast));
+        assert!(fair < 1.0 && fair > 0.3, "fair cloud transmittance {fair}");
+        assert!(overcast < fair * 0.5, "overcast {overcast} vs fair {fair}");
+    }
+
+    #[test]
+    fn below_horizon_shows_hazy_ground() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 2);
+        w.sun_elev_deg = 30.0;
+        w.refresh_physical_sky();
+        let sky = w.sky();
+        let horizon = luminance(w.sky_radiance_at(&sky, Vec3::new(1.0, 0.0, 0.01), false));
+        let just_below = luminance(w.below_horizon_radiance(&sky, Vec3::new(1.0, 0.0, -0.01).normalize()));
+        let down = luminance(w.below_horizon_radiance(&sky, -Vec3::Z));
+        // Distant ground fades into the horizon haze ...
+        assert!(just_below > 0.3 * horizon && just_below < 1.5 * horizon, "{just_below} vs {horizon}");
+        // ... while straight down is the Lambertian ground through 200 m of air.
+        let e = sky.sky_irradiance_view + sky.sun_transmittance_view * sky.sun_dir.z;
+        let ground = luminance(e) * sky.luts.params.ground_albedo / PI * w.fog_light;
+        assert!((down / ground - 1.0).abs() < 0.15, "{down} vs Lambert ground {ground}");
     }
 }

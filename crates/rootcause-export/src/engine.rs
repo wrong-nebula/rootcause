@@ -2988,6 +2988,23 @@ fn evaluate_road_pipeline(
     })
 }
 
+/// Sky overrides shared by the `biome_world` head and its `weather` stage: `cloud_cover`,
+/// `mid_cover`, `high_cover` (`0..=1`) and `haze`.
+fn apply_biome_sky_kwargs(params: &mut BiomeWorldParams, stage: &rootcause_core::dsl::StageCall) {
+    if let Some(c) = stage.kw("cloud_cover").and_then(|v| v.as_f32()) {
+        params.cloud_cover_override = Some(c);
+    }
+    if let Some(c) = stage.kw("mid_cover").and_then(|v| v.as_f32()) {
+        params.mid_cover_override = Some(c);
+    }
+    if let Some(c) = stage.kw("high_cover").and_then(|v| v.as_f32()) {
+        params.high_cover_override = Some(c);
+    }
+    if let Some(h) = stage.kw("haze").and_then(|v| v.as_f32()) {
+        params.haze_override = Some(h);
+    }
+}
+
 fn evaluate_biome_world_pipeline(
     name: &str,
     pipeline: &Pipeline,
@@ -3048,6 +3065,7 @@ fn evaluate_biome_world_pipeline(
     if let Some(az) = head.kw("sun_az").and_then(|v| v.as_f32()) {
         params.sun_az_override = Some(az);
     }
+    apply_biome_sky_kwargs(&mut params, head);
 
     for stage in &pipeline.stages[1..] {
         match stage.name.as_str() {
@@ -3072,6 +3090,7 @@ fn evaluate_biome_world_pipeline(
                 if let Some(az) = stage.kw("sun_az").and_then(|v| v.as_f32()) {
                     params.sun_az_override = Some(az);
                 }
+                apply_biome_sky_kwargs(&mut params, stage);
             }
             other => return Err(format!("unknown biome_world pipe stage `{other}`")),
         }

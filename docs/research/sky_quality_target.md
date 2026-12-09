@@ -64,7 +64,7 @@ twilight, sun below horizon). The author's stated method:
 Previews for this work should stay ≤ 512 px, and builds should run with `cargo build -j 4`, to keep
 the dev machine responsive.
 
-## Status (2026-12-09): steps 1–4 landed
+## Status (2026-12-09): steps 1–4 and 6 landed
 
 - **Atmosphere** — `crates/rootcause-atmo/src/atmosphere.rs`. Transmittance 256×64, multiple
   scattering 32×32, sky view 192×108, all in km with the Earth values above (Mie absorption is
@@ -78,8 +78,7 @@ the dev machine responsive.
   shared tonemapper `aces_filmic` (Hill's RRT+ODT fit, RGB rather than per channel, so bright
   saturated colour desaturates as in Unreal).
   `refresh_physical_sky` re-derives `sun_rgb`, `ambient_rgb` (metered sky irradiance) and the fog
-  colour, so terrain lighting follows the sky from noon to twilight. The terrain shading itself is
-  still the legacy display-referred model (step 6).
+  colour, so terrain lighting follows the sky from noon to twilight.
 - **Clouds** — low layer in physical units, Beer–Lambert with a 5-tap sun shadow march, dual HG
   (0.8 / −0.3, blend 0.7), 4 Wrenninge octaves (a 0.4, b 0.7, c 0.5), a two-stream diffuse term for
   optically thick cores, sky/ground ambient from the LUTs and aerial perspective at the cloud's mean
@@ -99,8 +98,27 @@ the dev machine responsive.
   tail, scaled by `sun_visibility`, the cloud transmittance toward the disk). It is a camera effect,
   applied by `evaluate_sky_rgb` but not by `evaluate_sky_radiance`. The biome renderer's resolve adds
   a lens vignette (corners at 0.55× linear light).
+- **Surface lighting (step 6)** — `WorldWeather::surface_lighting()` (cached per weather state)
+  returns a `SurfaceLighting` in exposed linear radiance: the transmitted sun, second-order SH of the
+  clouded sky (Ramamoorthi–Hanrahan irradiance) plus an exact ground term `(1 − n_z)/2` for a ground
+  albedo the caller supplies, and a 129² grid (±8 km, 125 m cells) of cloud transmittance toward the
+  sun from the same cloud layers the sky draws. The grid uses delta scaling, `τ (1 − g²)`, because
+  light scattered forward by a few degrees still lands like direct sun: thick cumulus casts dark
+  shadows, cirrus almost none. The biome renderer's terrain, flora and imposter passes now sum sun
+  and sky in linear light, `albedo / π × (E_sun · N·L · shadows + E_sky(n) · AO)`, with authored
+  colours decoded as sRGB albedo, instead of the per-preset `sun_strength` / `ambient_strength`
+  multipliers and the noise-pattern cloud shadows. Foliage keeps wrapped N·L, back-lit translucency
+  and a cuticle glint, now scaled by the physical sun.
+- **Water** — Schlick Fresnel (F0 0.02) over the HDR sky, a GGX sun-glitter lobe with Cox–Munk
+  slopes (σ² = 0.003 + 0.00512·U for wind U m/s), and upwelling body colour lit by the refracted sun
+  and sky. Fjord-style mirror reflections of the shore remain.
+- **Below the horizon** — rays that leave the world downward see the planet's surface through the
+  air (`below_horizon_radiance`); in the biome renderer the terrain continues as a plane of the
+  biome's ground colour under the same light and fog, so the world edge no longer shows as a band.
 - **Sun position** — `biome_world(..., sun_elev=, sun_az=)` (−12°..89°). `jolteon.rs` still clamps
   the exported sun to 8°..75° for the path tracer.
+- **Scene overrides** — `biome_world(..., cloud_cover=, mid_cover=, high_cover=, haze=)`, also on
+  the `weather` stage.
 - **Lookdev** — `cargo run --release -p rootcause-atmo --example sky_lookdev -- preset=fair elev=14
   az=200 pitch=3.2 yaw=-13 fov=80 w=620 h=349 out=sky.ppm` (keys: `low` `mid` `high` `haze` `ev`
   `vig` `seed`). The arguments above reproduce the day reference framing (sun about 15° up, 13° left
@@ -110,6 +128,9 @@ Measured against the reference frames with the matched camera (mean sRGB of sky 
 included), the dusk sky is within about 10 levels per channel from zenith to horizon; the day sky
 is within about 15, still slightly less saturated at the top and warmer at the horizon near the sun.
 
-What the reference still has that we do not: cloud motion (step 5), physically based terrain and
-water shading (step 6), and crisper cumulus edges. At dusk the lit altocumulus come out more
-saturated than the reference's muted pink.
+What the reference still has that we do not: cloud motion (step 5), crisper cumulus edges, real
+materials (the renderer's colours are hand-authored, and a coastal dry-grass headland like the
+reference's has no biome yet), and HDR beyond the renderer's display buffer, which still clamps at
+about 2.7× linear white. At dusk the lit altocumulus come out more saturated than the reference's
+muted pink. Distance haze is still the renderer's height fog coloured by the atmosphere rather than
+the physical aerial perspective over the scene's few kilometres.

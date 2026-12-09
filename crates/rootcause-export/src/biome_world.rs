@@ -7,7 +7,10 @@
 
 use crate::{encode_rcsi_instances, encode_rgba_png, PrebakedTerrainPbr};
 use glam::{Vec2, Vec3};
-use rootcause_atmo::{aces_filmic, SkyState, WeatherPreset, WorldWeather};
+use std::f32::consts::PI;
+use rootcause_atmo::{
+    aces_filmic, albedo_to_linear, decode_display, encode_display, SkyState, SurfaceLighting, WeatherPreset, WorldWeather,
+};
 use rootcause_core::{
     fbm3, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
     TextureImage, Vertex,
@@ -453,6 +456,14 @@ pub struct BiomeWorldParams {
     pub sun_elev_override: Option<f32>,
     /// Solar azimuth in degrees.
     pub sun_az_override: Option<f32>,
+    /// Low cloud cover (`0..=1`).
+    pub cloud_cover_override: Option<f32>,
+    /// Mid-level altocumulus cover (`0..=1`).
+    pub mid_cover_override: Option<f32>,
+    /// High cirrus cover (`0..=1`).
+    pub high_cover_override: Option<f32>,
+    /// Aerosol amount (`1` = standard clear day).
+    pub haze_override: Option<f32>,
     pub grid_size: usize,
     pub tex_res: u32,
     pub density: f32,
@@ -470,6 +481,10 @@ impl Default for BiomeWorldParams {
             snow_load_override: None,
             sun_elev_override: None,
             sun_az_override: None,
+            cloud_cover_override: None,
+            mid_cover_override: None,
+            high_cover_override: None,
+            haze_override: None,
             grid_size: 129,
             tex_res: 512,
             density: 1.0,
@@ -1428,6 +1443,18 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
     if let Some(a) = params.sun_az_override {
         weather.sun_az_deg = a.rem_euclid(360.0);
     }
+    if let Some(c) = params.cloud_cover_override {
+        weather.cloud_cover = c.clamp(0.0, 1.0);
+    }
+    if let Some(c) = params.mid_cover_override {
+        weather.mid_cloud_cover = c.clamp(0.0, 1.0);
+    }
+    if let Some(c) = params.high_cover_override {
+        weather.high_cloud_cover = c.clamp(0.0, 1.0);
+    }
+    if let Some(h) = params.haze_override {
+        weather.haze = h.clamp(0.1, 12.0);
+    }
     // Re-meter exposure and re-derive the display palette from the physical sky after overrides.
     weather.refresh_physical_sky();
     let highway = BiomeHighway::for_profile(&profile, params.road_override);
@@ -2046,21 +2073,11 @@ fn terrain_sun_shadow_inf(
     1.0 - occ * 0.72
 }
 
+/// Transmittance of the weather's cloud layers toward the sun at ground point `(wx, wy)`:
+/// the shadows of the clouds that are actually in the sky.
 #[inline]
-fn cloud_ground_shadow(weather: &WorldWeather, wx: f32, wy: f32) -> f32 {
-    if weather.cloud_cover < 0.25 || weather.preset == WeatherPreset::FogWhiteout {
-        return 1.0;
-    }
-    let freq = 0.0018;
-    let n = fbm2(wx * freq, wy * freq, 3, weather.seed ^ 0xC10D);
-    let thresh = 1.0 - weather.cloud_cover * 0.80;
-    let d = smoothstep(thresh - 0.10, thresh + 0.16, n);
-    let strength = match weather.preset {
-        WeatherPreset::Cloudy => 0.72, // dramatic sunlit olive taiga clearings vs dark brooding cloud shadows (Ref 2!)
-        WeatherPreset::Overcast | WeatherPreset::RainStorm => 0.36,
-        _ => 0.22,
-    };
-    1.0 - d * strength
+fn cloud_ground_shadow(lighting: &SurfaceLighting, wx: f32, wy: f32) -> f32 {
+    lighting.cloud_shadow(wx, wy)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2086,6 +2103,8 @@ fn render_terrain_and_water_pass(
     let relief = stats.relief_m.max(1.0);
     let sun = weather.sun_dir();
     let sky = weather.sky();
+    let lighting = weather.surface_lighting();
+    let lighting = lighting.as_ref();
     let aspect = width as f32 / height as f32;
     let has_smart_trees = smart_forest.map(|sf| !sf.instances.is_empty()).unwrap_or(false);
     // When real 10,000+ SmartImposter 1-box trees cover the landscape, keep the terrain crisp
@@ -2155,15 +2174,15 @@ fn render_terrain_and_water_pass(
                 let wn2 = fbm2(wp.x * 1.35, wp.y * 2.40, 2, seed ^ 0x7A7F) - 0.5;
                 let wn = Vec3::new(wn1 * wave_amp * 2.0, wn2 * wave_amp * 2.4, 1.0).normalize();
 
+                // Physically based water in linear light: Schlick Fresnel (F0 = 0.02) over the HDR
+                // sky, a GGX sun-glitter lobe with Cox–Munk wind slopes, and upwelling body colour.
                 let view = -rd;
-                let ndv = wn.dot(view).clamp(0.0, 1.0);
-                let fresnel = (0.04 + 0.96 * (1.0 - ndv).powf(4.0)).clamp(0.04, 0.96);
+                let ndv = wn.dot(view).clamp(1e-3, 1.0);
+                let fresnel = 0.02 + 0.98 * (1.0 - ndv).powi(5);
                 let refl_dir = (rd - wn * (2.0 * rd.dot(wn))).normalize();
-                let mut refl_rgb = weather.evaluate_sky_rgb_with(&sky, Vec3::new(
-                    refl_dir.x,
-                    refl_dir.y,
-                    refl_dir.z.abs().max(0.012),
-                ));
+                let refl_up = Vec3::new(refl_dir.x, refl_dir.y, refl_dir.z.abs().max(0.012)).normalize();
+                let mut refl_lin = weather.sky_radiance_at(&sky, refl_up, false) * weather.exposure;
+                let c_sh = cloud_ground_shadow(lighting, wp.x, wp.y);
 
                 if is_fjord_mode
                     || matches!(
@@ -2206,21 +2225,21 @@ fn render_terrain_and_water_pass(
                             seed,
                             is_fjord_mode,
                         );
-                        let ndl = rn.dot(sun).max(0.0);
+                        // Mean albedo of what the ray hits: the fjord headlands' canopy, or the biome's
+                        // shore vegetation.
                         let base_m = match profile.biome {
+                            _ if is_fjord_mode => [0.27, 0.42, 0.14],
                             WwfBiome::Tundra => [0.76, 0.80, 0.84],
                             WwfBiome::Mangroves => [0.16, 0.34, 0.11],
                             WwfBiome::FloodedGrassland => [0.22, 0.34, 0.14],
                             _ => [0.18, 0.30, 0.14],
                         };
-                        let lit = [
-                            base_m[0] * (weather.ambient_strength * 0.9 + ndl * weather.sun_strength * weather.sun_rgb[0]),
-                            base_m[1] * (weather.ambient_strength * 0.9 + ndl * weather.sun_strength * weather.sun_rgb[1]),
-                            base_m[2] * (weather.ambient_strength * 1.0 + ndl * weather.sun_strength * weather.sun_rgb[2]),
-                        ];
+                        let ndl = rn.dot(sun).max(0.0) * cloud_ground_shadow(lighting, rp.x, rp.y);
+                        let lit = lighting.lambert(albedo_to_linear(base_m), rn, ndl, 1.0);
                         let rfog = weather.aerial_fog_factor(rt + tw * 0.35, (rp.z - wl).max(0.0));
-                        let m_col = lerp3(lit, weather.fog_rgb_with(&sky, rd), rfog);
-                        refl_rgb = lerp3(m_col, refl_rgb, (w_rough * 1.4).clamp(0.14, 0.62));
+                        let m_lin = lit.lerp(decode_display(weather.fog_rgb_with(&sky, rd)), rfog);
+                        // Wind ripples blur the mirror image toward the sky it also reflects.
+                        refl_lin = m_lin.lerp(refl_lin, (w_rough * 1.4).clamp(0.14, 0.62));
                     }
                 }
 
@@ -2228,15 +2247,8 @@ fn render_terrain_and_water_pass(
                 let depth_t = 1.0 - (-depth_m * absorb).exp();
                 let mut body_rgb = lerp3(profile.water_shallow_rgb, profile.water_deep_rgb, depth_t);
                 if is_fjord_mode {
-                    // Desaturate fjord water into silvery pewter-grey under Cloudy & Overcast skies (Ref 1!)
-                    let cloud_desat = if matches!(
-                        weather.preset,
-                        WeatherPreset::Cloudy | WeatherPreset::Overcast | WeatherPreset::FogWhiteout
-                    ) {
-                        0.88
-                    } else {
-                        (1.0 - weather.sun_strength).clamp(0.0, 1.0) * 0.86
-                    };
+                    // Fjord water reads as pewter grey under cloud (less sun reaching into the body).
+                    let cloud_desat = (1.0 - c_sh * lighting.mean_cloud_transmittance.max(c_sh)).clamp(0.0, 1.0) * 0.86;
                     body_rgb = lerp3(body_rgb, [0.22, 0.24, 0.26], cloud_desat);
                 }
                 let shoal_glow = if profile.biome == WwfBiome::Mangroves {
@@ -2244,32 +2256,31 @@ fn render_terrain_and_water_pass(
                 } else {
                     0.0
                 };
-                let body_lit = [
-                    (body_rgb[0] + shoal_glow * 0.10) * (weather.ambient_strength + 0.68 * weather.sun_strength),
-                    (body_rgb[1] + shoal_glow * 0.44) * (weather.ambient_strength + 0.68 * weather.sun_strength),
-                    (body_rgb[2] + shoal_glow * 0.36) * (weather.ambient_strength + 0.68 * weather.sun_strength),
-                ];
+                let body_alb = albedo_to_linear([
+                    body_rgb[0] + shoal_glow * 0.10,
+                    body_rgb[1] + shoal_glow * 0.44,
+                    body_rgb[2] + shoal_glow * 0.36,
+                ]);
+                // Light refracted into the water: sun and sky, less what the surface reflects.
+                let e_in = lighting.sun_irradiance * (sun.z.max(0.0) * c_sh) + lighting.sky_irradiance(Vec3::Z);
+                let body_lin = body_alb * (e_in * ((1.0 - 0.06) / PI));
 
-                let half_v = (sun + view).normalize();
-                let spec_pow = lerp(190.0, 26.0, w_rough);
-                let spec = wn.dot(half_v).max(0.0).powf(spec_pow) * weather.sun_strength * 0.85;
-                let refl_w = if is_fjord_mode {
-                    let cloudy_boost = if matches!(
-                        weather.preset,
-                        WeatherPreset::Cloudy | WeatherPreset::Overcast
-                    ) {
-                        0.28
-                    } else {
-                        (1.0 - weather.sun_strength).clamp(0.0, 1.0) * 0.22
-                    };
-                    (fresnel.powf(0.75) * 0.92 + cloudy_boost).clamp(0.32, 0.96)
+                // Sun glitter: GGX with the Cox–Munk slope variance σ² = 0.003 + 0.00512 U.
+                let sigma2 = 0.003 + 0.00512 * weather.wind_mps.max(0.0);
+                let a2 = (2.0 * sigma2).clamp(1e-4, 0.5);
+                let ndl = wn.dot(sun);
+                let spec = if ndl > 0.0 {
+                    let h = (sun + view).normalize();
+                    let ndh = wn.dot(h).max(0.0);
+                    let d = a2 / (PI * (ndh * ndh * (a2 - 1.0) + 1.0).powi(2));
+                    let k = a2.sqrt() * 0.5;
+                    let g = (ndl / (ndl * (1.0 - k) + k)) * (ndv / (ndv * (1.0 - k) + k));
+                    let f_h = 0.02 + 0.98 * (1.0 - view.dot(h).max(0.0)).powi(5);
+                    lighting.sun_irradiance * (f_h * d * g / (4.0 * ndv) * c_sh)
                 } else {
-                    fresnel * 0.62
+                    Vec3::ZERO
                 };
-                let mut col = lerp3(body_lit, refl_rgb, refl_w);
-                for c in 0..3 {
-                    col[c] = (col[c] + weather.sun_rgb[c] * spec).clamp(0.0, 1.0);
-                }
+                let col = encode_display(body_lin * (1.0 - fresnel) + refl_lin * fresnel + spec);
 
                 let fog = weather.aerial_fog_factor(tw, 0.0);
                 c_row[px] = lerp3(col, weather.fog_rgb_with(&sky, rd), fog);
@@ -2425,49 +2436,43 @@ fn render_terrain_and_water_pass(
                 let sh_imp = smart_forest
                     .map(|sf| sf.trace_sun_shadow(imp_species, hp + Vec3::Z * 0.35, sun, None, 0.14))
                     .unwrap_or(1.0);
-                let c_sh = cloud_ground_shadow(weather, hp.x, hp.y);
+                let c_sh = cloud_ground_shadow(lighting, hp.x, hp.y);
                 let shadow = sh_ter * sh_3d * sh_imp * c_sh;
 
-                let sky_fill = 0.66 + 0.34 * nrm.z;
-                let amb = weather.ambient_rgb;
                 if snow_amt > 0.2 {
                     alb[2] = (alb[2] + 0.02 * snow_amt).min(1.0);
                 }
 
                 // `directed-desert` warm amber bounce light inside dune trough shadows + Journey glints + backlit brink plume!
+                // (Sun-lit sand around the trough re-radiates a fraction of the direct sun.)
                 let desert_bounce = if profile.biome == WwfBiome::Desert {
-                    (1.0 - shadow * ndl.clamp(0.0, 1.0)) * 0.26 * weather.sun_strength
+                    (1.0 - shadow * ndl.clamp(0.0, 1.0)) * 0.16 * c_sh
                 } else {
                     0.0
                 };
-                let bounce_rgb = [
-                    weather.sun_rgb[0] * 1.00 * desert_bounce,
-                    weather.sun_rgb[1] * 0.68 * desert_bounce,
-                    weather.sun_rgb[2] * 0.38 * desert_bounce,
-                ];
                 let view = -rd;
                 let half_v = (sun + view).normalize();
                 let glint_spec = if glint > 0.001 {
                     let s_pow = nrm.dot(half_v).max(0.0).powf(48.0);
-                    glint * (0.14 + 0.95 * s_pow) * shadow * weather.sun_strength
+                    glint * (0.14 + 0.95 * s_pow) * shadow
                 } else {
                     0.0
                 };
                 let plume_glow = if brink_plume > 0.05 && profile.biome == WwfBiome::Desert {
                     let rim = (1.0 - nrm.dot(view).clamp(0.0, 1.0)).powf(2.0);
-                    brink_plume * rim * (0.28 + 0.42 * rd.dot(sun).max(0.0)) * weather.sun_strength
+                    brink_plume * rim * (0.28 + 0.42 * rd.dot(sun).max(0.0)) * c_sh
                 } else {
                     0.0
                 };
 
-                let mut col = [0.0f32; 3];
-                for c in 0..3 {
-                    let direct = weather.sun_rgb[c] * weather.sun_strength * ndl * shadow;
-                    let hemi = amb[c] * weather.ambient_strength * sky_fill * (0.76 + 0.24 * c_sh);
-                    col[c] = (alb[c] * (direct + hemi + bounce_rgb[c])
-                        + weather.sun_rgb[c] * (glint_spec + plume_glow))
-                        .clamp(0.0, 1.0);
-                }
+                // Linear light: Lambert under the physical sun and sky (clouds included), plus the
+                // desert's warm trough bounce and its specular glints / backlit plume.
+                let alb_lin = albedo_to_linear(alb);
+                let e_sun = lighting.sun_irradiance;
+                let lin = lighting.lambert(alb_lin, nrm, ndl * shadow, 1.0)
+                    + alb_lin * e_sun * Vec3::new(1.0, 0.68, 0.38) * (desert_bounce / PI)
+                    + e_sun * ((glint_spec + plume_glow) * 0.35);
+                let col = encode_display(lin);
 
                 let fog = weather.aerial_fog_factor(tt, (hp.z - stats.min_z_m).max(0.0));
                 let fog_col = fog_rgb(
@@ -2494,7 +2499,7 @@ fn render_terrain_and_water_pass(
                     for k in 0..4 {
                         let frac = 0.20 + k as f32 * 0.21;
                         let sp = cam.pos + rd * (max_s * frac);
-                        shaft_lit += (cloud_ground_shadow(weather, sp.x, sp.y) - 0.30).max(0.0);
+                        shaft_lit += (cloud_ground_shadow(lighting, sp.x, sp.y) - 0.30).max(0.0);
                     }
                     let shaft = (shaft_lit * 0.25)
                         * phase
@@ -2509,6 +2514,15 @@ fn render_terrain_and_water_pass(
                 }
                 c_row[px] = final_c;
                 d_row[px] = (hp - cam.pos).dot(cam.forward);
+            } else if rd.z < 0.0 && !is_fjord_mode {
+                // Beyond the modelled terrain: continue it as a plane of the biome's ground at its
+                // lowest height, under the same light and fog, so the world edge does not show.
+                let t_g = (cam.pos.z - stats.min_z_m).max(1.0) / -rd.z;
+                let g = albedo_to_linear(profile.ground_primary_rgb);
+                let lit = lighting.lambert(g, Vec3::Z, sun.z.max(0.0) * lighting.mean_cloud_transmittance, 1.0);
+                let fog = weather.aerial_fog_factor(t_g, 0.0);
+                c_row[px] = lerp3(encode_display(lit), fog_rgb(weather, &sky, rd, false), fog);
+                d_row[px] = cam.max_dist;
             } else {
                 c_row[px] = weather.evaluate_sky_rgb_with(&sky, rd);
                 d_row[px] = cam.max_dist;
@@ -2680,8 +2694,10 @@ fn rasterize_3d_flora_instance(
 
     let (sy, cy) = yaw_rad.sin_cos();
     let sun = weather.sun_dir();
-    let c_sh = cloud_ground_shadow(weather, pos.x, pos.y);
-    let amb = weather.ambient_rgb;
+    let lighting = weather.surface_lighting();
+    let lighting = lighting.as_ref();
+    let c_sh = cloud_ground_shadow(lighting, pos.x, pos.y);
+    let ground_lin = albedo_to_linear(ground_bounce_rgb);
     let sky = weather.sky();
     let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
     let w_f = (width - 1) as f32;
@@ -2848,59 +2864,40 @@ fn rasterize_3d_flora_instance(
                         }
 
                         let sh = shadow_map.sample_pcf(wp + sun * 0.25, 0.70) * c_sh;
-                        let down_f = (-wn.z).max(0.0);
-                        let bounce_gain = (0.18 + 0.16 * c_sh) * (0.35 + 0.65 * weather.sun_strength);
-                        let mut col = [0.0f32; 3];
+                        let alb_lin = albedo_to_linear(alb);
+                        let e_sun = lighting.sun_irradiance;
+                        let col;
                         if is_fol {
-                            // Wrapped foliage N·L + warm backlit leaf subsurface translucency + sky & ground-bounce GI!
+                            // Wrapped foliage N·L, back-lit leaf translucency, sky light from the leaf's
+                            // side blended with the open sky above (thin leaves see both), and a
+                            // waxy cuticle glint.
                             let ndl_wrap = ((wn.dot(sun) + 0.42) / 1.42).clamp(0.0, 1.0);
                             let back = (-wn.dot(sun)).max(0.0) * 0.48
                                 + ((-view).dot(sun).max(0.0)).powf(3.5) * 0.40;
                             let crown_ao = 0.64 + 0.36 * rel_h;
-                            let sky_f = 0.72 + 0.28 * wn.z.max(0.0);
-                            // Waxy sunlit leaf-cuticle specular glint (lush on tropical, mangrove & broadleaf leaves!)
                             let leaf_spec = if cuticle_spec > 0.01 && sh > 0.25 {
                                 let half_v = (sun + view).normalize_or_zero();
-                                wn.dot(half_v).max(0.0).powf(26.0)
-                                    * cuticle_spec
-                                    * weather.sun_strength
-                                    * sh
+                                wn.dot(half_v).max(0.0).powf(26.0) * cuticle_spec * sh
                             } else {
                                 0.0
                             };
-                            for c in 0..3 {
-                                let direct = weather.sun_rgb[c] * weather.sun_strength * ndl_wrap * sh;
-                                let sss = weather.sun_rgb[c]
-                                    * weather.sun_strength
-                                    * back
-                                    * sh
-                                    * if c == 1 { 0.96 } else if c == 0 { 0.74 } else { 0.22 };
-                                let hemi = amb[c] * weather.ambient_strength * 1.24 * sky_f * crown_ao;
-                                let g_gi = ground_bounce_rgb[c] * down_f * bounce_gain * (1.0 - rel_h * 0.45);
-                                col[c] = (alb[c] * (direct + sss + hemi + g_gi) + weather.sun_rgb[c] * leaf_spec)
-                                    .clamp(0.0, 1.18);
-                            }
+                            let e_sky = (lighting.irradiance_over(wn, ground_lin) * 0.7
+                                + lighting.irradiance_over(Vec3::Z, ground_lin) * 0.3)
+                                * crown_ao;
+                            let mut lin = alb_lin
+                                * ((e_sun * (ndl_wrap * sh) + e_sun * Vec3::new(0.74, 0.96, 0.22) * (back * sh) + e_sky) / PI)
+                                + e_sun * (leaf_spec * 0.3);
                             if proto.is_conifer && weather.snow_load > 0.12 && wn.z > 0.34 {
                                 let sn = smoothstep(0.34, 0.78, wn.z) * weather.snow_load * 0.82;
-                                let snow_lit = [
-                                    0.96 * (weather.ambient_strength * 0.95 + weather.sun_strength * ndl_wrap * sh),
-                                    0.98 * (weather.ambient_strength * 0.95 + weather.sun_strength * ndl_wrap * sh),
-                                    1.00 * (weather.ambient_strength * 1.05 + weather.sun_strength * ndl_wrap * sh),
-                                ];
-                                col = lerp3(col, snow_lit, sn);
+                                let snow = lighting.lambert(Vec3::new(0.85, 0.88, 0.92), wn, ndl_wrap * sh, crown_ao);
+                                lin = lin.lerp(snow, sn);
                             }
+                            col = encode_display(lin);
                         } else {
                             let ndl = wn.dot(sun).max(0.0);
-                            let sky_f = 0.72 + 0.28 * wn.z.max(0.0);
                             let trunk_ao = 0.76 + 0.24 * rel_h;
-                            // Low trunks pick up subtle warm ground/snow bounce GI!
-                            let low_gi = (0.35 + 0.65 * down_f) * (1.0 - rel_h * 0.70) * bounce_gain;
-                            for c in 0..3 {
-                                let direct = weather.sun_rgb[c] * weather.sun_strength * ndl * sh;
-                                let hemi = amb[c] * weather.ambient_strength * 1.20 * sky_f * trunk_ao;
-                                let g_gi = ground_bounce_rgb[c] * low_gi;
-                                col[c] = (alb[c] * (direct + hemi + g_gi)).clamp(0.0, 1.10);
-                            }
+                            let e = e_sun * (ndl * sh) + lighting.irradiance_over(wn, ground_lin) * trunk_ao;
+                            col = encode_display(alb_lin * (e / PI));
                         }
 
                         let dist = wp.distance(cam.pos);
@@ -4000,7 +3997,9 @@ fn render_smart_imposter_forest_pass(
 
     let sun = weather.sun_dir();
     let aspect = width as f32 / height as f32;
-    let amb = weather.ambient_rgb;
+    let lighting = weather.surface_lighting();
+    let lighting = lighting.as_ref();
+    let ground_lin = albedo_to_linear(ground_bounce_rgb);
     let sky = weather.sky();
     let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
     let visible_slice = visible.as_slice();
@@ -4021,7 +4020,7 @@ fn render_smart_imposter_forest_pass(
             let inst = &forest.instances[inst_idx];
             let sp = &species[inst.species_idx as usize];
             let steps = if b.min_cam_z < 180.0 { 16 } else { 12 };
-            let c_sh = cloud_ground_shadow(weather, inst.origin_w.x, inst.origin_w.y);
+            let c_sh = cloud_ground_shadow(lighting, inst.origin_w.x, inst.origin_w.y);
 
             // Transform camera origin into instance local space ONCE per box!
             let rel_o = cam.pos - inst.origin_w;
@@ -4087,47 +4086,34 @@ fn render_smart_imposter_forest_pass(
                         alb = lerp3(alb, [0.88, 0.87, 0.84], 0.65);
                     }
 
-                    let down_f = (-wn.z).max(0.0);
-                    let bounce_gain = (0.14 + 0.14 * c_sh) * (0.35 + 0.65 * weather.sun_strength);
-                    let mut col = [0.0f32; 3];
+                    let alb_lin = albedo_to_linear(alb);
+                    let e_sun = lighting.sun_irradiance;
+                    let col;
                     if is_fol {
                         let ndl_wrap = ((wn.dot(sun) + 0.34) / 1.34).clamp(0.0, 1.0);
                         let back = (-wn.dot(sun)).max(0.0) * 0.24
                             + ((-view).dot(sun).max(0.0)).powf(4.0) * 0.18;
                         let crown_ao = 0.34 + 0.66 * hit.sky_vis;
-                        let sky_f = 0.62 + 0.38 * wn.z.max(0.0);
-                        let hemi_mul = if cam.is_aerial { 0.86 } else { 1.06 };
-                        for c in 0..3 {
-                            let direct = weather.sun_rgb[c] * weather.sun_strength * ndl_wrap * sh;
-                            let sss = weather.sun_rgb[c]
-                                * weather.sun_strength
-                                * back
-                                * sh
-                                * hit.translucency
-                                * if c == 1 { 0.90 } else if c == 0 { 0.68 } else { 0.18 };
-                            let hemi = amb[c] * weather.ambient_strength * hemi_mul * sky_f * crown_ao;
-                            let g_gi = ground_bounce_rgb[c] * down_f * bounce_gain * (0.45 + 0.55 * hit.sky_vis);
-                            col[c] = (alb[c] * (direct + sss + hemi + g_gi)).clamp(0.0, 0.96);
-                        }
+                        let e_sky = (lighting.irradiance_over(wn, ground_lin) * 0.7
+                            + lighting.irradiance_over(Vec3::Z, ground_lin) * 0.3)
+                            * crown_ao;
+                        let mut lin = alb_lin
+                            * ((e_sun * (ndl_wrap * sh)
+                                + e_sun * Vec3::new(0.68, 0.90, 0.18) * (back * sh * hit.translucency)
+                                + e_sky)
+                                / PI);
                         if sp.is_conifer && weather.snow_load > 0.12 && hit.snow_mask > 0.42 {
-                            // Subtle snowy bough-tip dusting — keeps distant alpine conifer belts rich dark green (Ref 8!)
+                            // Subtle snowy bough-tip dusting — keeps distant alpine conifer belts rich dark green.
                             let sn = smoothstep(0.42, 0.86, hit.snow_mask) * weather.snow_load * 0.44;
-                            let snow_lit = [
-                                0.94 * (weather.ambient_strength * 0.90 + weather.sun_strength * ndl_wrap * sh),
-                                0.96 * (weather.ambient_strength * 0.90 + weather.sun_strength * ndl_wrap * sh),
-                                0.99 * (weather.ambient_strength * 1.00 + weather.sun_strength * ndl_wrap * sh),
-                            ];
-                            col = lerp3(col, snow_lit, sn);
+                            let snow = lighting.lambert(Vec3::new(0.82, 0.85, 0.90), wn, ndl_wrap * sh, crown_ao);
+                            lin = lin.lerp(snow, sn);
                         }
+                        col = encode_display(lin);
                     } else {
                         let ndl = wn.dot(sun).max(0.0);
-                        let sky_f = 0.68 + 0.32 * wn.z.max(0.0);
                         let trunk_ao = 0.58 + 0.42 * hit.sky_vis;
-                        for c in 0..3 {
-                            let direct = weather.sun_rgb[c] * weather.sun_strength * ndl * sh;
-                            let hemi = amb[c] * weather.ambient_strength * 1.08 * sky_f * trunk_ao;
-                            col[c] = (alb[c] * (direct + hemi)).clamp(0.0, 0.96);
-                        }
+                        let e = e_sun * (ndl * sh) + lighting.irradiance_over(wn, ground_lin) * trunk_ao;
+                        col = encode_display(alb_lin * (e / PI));
                     }
 
                     let fog = weather.aerial_fog_factor(t_world, (wp.z - min_z_m).max(0.0));
