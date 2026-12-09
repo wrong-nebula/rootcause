@@ -79,10 +79,33 @@ the dev machine responsive.
   saturated colour desaturates as in Unreal).
   `refresh_physical_sky` re-derives `sun_rgb`, `ambient_rgb` (metered sky irradiance) and the fog
   colour, so terrain lighting follows the sky from noon to twilight.
-- **Clouds** — low layer in physical units, Beer–Lambert with a 5-tap sun shadow march, dual HG
-  (0.8 / −0.3, blend 0.7), 4 Wrenninge octaves (a 0.4, b 0.7, c 0.5), a two-stream diffuse term for
-  optically thick cores, sky/ground ambient from the LUTs and aerial perspective at the cloud's mean
-  depth. `cloud_cover` maps onto measured quantiles of the shape field, so it is an area fraction.
+- **Clouds** — low layer in physical units, Beer–Lambert with an 8-tap sun shadow march (dense
+  within tens of metres of the point, so billows shade each other), dual HG (0.8 / −0.3, blend 0.7),
+  4 Wrenninge octaves (a 0.4, b 0.7, c 0.5), sky/ground ambient from the LUTs and aerial perspective
+  at the cloud's mean depth. Deep multiple scattering is a two-stream diffuse field along the beam:
+  with k = ¾(1 − g), g = 0.85, it falls linearly from about E/π at the sunlit face to T_d·E/π at the
+  far one, `(0.5 + k·τ_far) / (1 + k·(τ_sun + τ_far))`, weighted by 1 − e^(−2(1−g)τ), so sunlit faces
+  reflect like a thick cloud's albedo and bases pass on only the diffuse transmission. A 3-tap march
+  away from the sun gives τ_far. Measured on large fair cumulus at 45° sun, bases come out at about
+  0.45 of the sunlit faces before tonemapping (it was 0.72; test
+  `cumulus_bases_are_grey_under_bright_sunlit_faces`).
+- **Cloud sampling** — the march is two-speed: coarse steps find cloud, then it backs up a step and
+  continues at a quarter of it (up to 1.5× that in thin parts) until a run of clear samples, never
+  backing into air it has already sampled finely. That resolves the visible surface to a fraction of
+  an optical depth instead of wherever one jittered step lands, which removed the edge grain. Shadow
+  samples past 0.6 km, and the far-side and skylight samples, use the bubble shapes without billow
+  noise. The finest detail is dropped beyond 25–35 km, dithered, where it is sub-pixel. Both
+  renderers supersample sky pixels that differ sharply from a neighbour (`sky_edge_pixels`, four
+  rotated-grid samples averaged in linear light, about 10% of pixels on a cumulus sky), which
+  smooths cloud silhouettes. Together the sky costs about 1.5–2× what it did before these changes. For stratiform decks `cloud_cover` maps onto measured quantiles of the shape field, so it
+  is an area fraction.
+- **Cumulus** — fair-weather cumulus (the Fair and WinterSnow presets) are individual clouds: one
+  per jittered cell of a 1.8 km grid, present where a broad (about 14 km) coverage field allows,
+  with sizes skewed toward small clouds. Each is a cluster of one to four rising bubbles with a flat
+  base and domes about 0.4–0.8 as tall as they are wide, surfaced with billows at 250 m and 90 m.
+  Each cloud grows and dissolves over 20 minutes, after which its cell hosts a new one. Cover is calibrated as area fraction (within 0.06 up to
+  0.5) and saturates near 0.65, where real skies turn to stratocumulus. Tall clouds show their
+  sides, so from the ground a 0.5 cover hides about 80% of the sky; the Fair preset uses 0.3.
 - **Upper layers (step 4)** — `mid_cloud_cover` adds altocumulus floccus at 4.2 km (0.45 km thick,
   σ 14/km): patches and streets of small domed cells built from two cell scales. `high_cloud_cover`
   adds cirrus at 8.5 km (σ 1.6/km, so never opaque): patchy fibres along `wind_az_deg` with a bend
@@ -135,8 +158,7 @@ Measured against the reference frames with the matched camera (mean sRGB of sky 
 included), the dusk sky is within about 10 levels per channel from zenith to horizon; the day sky
 is within about 15, still slightly less saturated at the top and warmer at the horizon near the sun.
 
-What the reference still has that we do not: crisper cumulus edges (at low cover our cumulus read
-as smooth blobs), real
+What the reference still has that we do not: real
 materials (the renderer's colours are hand-authored, and a coastal dry-grass headland like the
 reference's has no biome yet), and HDR beyond the renderer's display buffer, which still clamps at
 about 2.7× linear white. At dusk the lit altocumulus come out more saturated than the reference's

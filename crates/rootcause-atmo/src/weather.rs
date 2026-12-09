@@ -150,6 +150,11 @@ const AMBIENT_GAIN: f32 = 1.0;
 /// Shape evolution, as drift of the noise domain per second (km-equivalent for the low layer:
 /// about one cloud size per 15 minutes; altocumulus cells about ten minutes).
 const LOW_EVOLVE_PER_S: f32 = 1.0e-3;
+/// Cumulus: cell spacing, billow size, life span of one cloud, and presence per unit cover.
+const CU_CELL_KM: f32 = 1.8;
+const CU_BILLOW_KM: f32 = 0.25;
+const CU_LIFETIME_S: f32 = 1200.0;
+const CU_PRESENCE_GAIN: f32 = 2.6;
 const LOW_DETAIL_CHURN_PER_S: f32 = 1.5e-3;
 const ALTO_EVOLVE_PER_S: f32 = 0.8e-3;
 
@@ -168,7 +173,11 @@ const CLOUD_OCTAVES: usize = 4;
 const CLOUD_MS_EXTINCTION: f32 = 0.4;
 const CLOUD_MS_SCATTERING: f32 = 0.7;
 const CLOUD_MS_PHASE: f32 = 0.5;
-const CLOUD_SHADOW_TAPS: [f32; 5] = [0.06, 0.16, 0.32, 0.56, 0.95];
+/// Asymmetry of cloud droplet scattering used for diffusion (Mie, visible).
+const CLOUD_DIFFUSE_G: f32 = 0.85;
+// Sun-shadow sample positions as fractions of the light path: dense near the point so billows a
+// few tens of metres across shade each other, sparse further in.
+const CLOUD_SHADOW_TAPS: [f32; 8] = [0.012, 0.03, 0.06, 0.11, 0.19, 0.32, 0.52, 0.85];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CloudKind {
@@ -187,6 +196,8 @@ struct CloudLayer {
     /// Extinction at density 1, per km.
     sigma_t: f32,
     cumulus: bool,
+    /// Area fraction requested for the layer (`0..=1`).
+    cover: f32,
     threshold: f32,
     scale: f32,
 }
@@ -224,15 +235,63 @@ fn coverage_threshold(cover: f32) -> f32 {
     Q[i] + (Q[i + 1] - Q[i]) * t
 }
 
+/// Hash of an integer cell `(i, j)` and cycle `k` (splitmix64 finaliser).
+#[inline]
+fn cell_hash(i: i32, j: i32, k: i32, seed: u64) -> u64 {
+    let mut h = (i as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (j as u32 as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F)
+        ^ (k as u32 as u64).wrapping_mul(0x1656_67B1_9E37_79F9)
+        ^ seed;
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^ (h >> 31)
+}
+
+/// The `slot`-th 16-bit field of a hash as a value in `[0, 1]`.
+#[inline]
+fn hash_unit(h: u64, slot: u32) -> f32 {
+    ((h >> (slot * 16)) & 0xFFFF) as f32 / 65535.0
+}
+
 /// Diffuse transmission through a scattering slab of optical depth `tau` (asymmetry `g = 0.85`).
 #[inline]
 fn diffuse_transmission(tau: f32) -> f32 {
-    1.0 / (1.0 + 0.75 * (1.0 - 0.85) * tau.max(0.0))
+    1.0 / (1.0 + 0.75 * (1.0 - CLOUD_DIFFUSE_G) * tau.max(0.0))
 }
 
 #[inline]
 fn luminance(c: Vec3) -> f32 {
     c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
+}
+
+/// Rotated-grid sub-pixel offsets, in pixels from the pixel centre, for supersampling the sky
+/// pixels `sky_edge_pixels` picks. Four samples on a rotated grid resolve near-horizontal and
+/// near-vertical edges to quarter-pixel steps.
+pub const SKY_AA_OFFSETS: [(f32, f32); 4] = [(-0.125, -0.375), (0.375, -0.125), (0.125, 0.375), (-0.375, 0.125)];
+
+/// Sky pixels worth supersampling: those whose `value` (a perceptual brightness, such as display
+/// luminance) differs from a 4-neighbour's by more than `threshold`, the silhouettes of clouds
+/// and other sharp detail. Both pixels across an edge are picked. Returns row-major indices.
+pub fn sky_edge_pixels(width: usize, height: usize, value: &[f32], is_sky: &[bool], threshold: f32) -> Vec<usize> {
+    let mut pick = vec![false; width * height];
+    for y in 0..height {
+        for x in 0..width {
+            let i = y * width + x;
+            for (nx, ny) in [(x + 1, y), (x, y + 1)] {
+                if nx >= width || ny >= height {
+                    continue;
+                }
+                let j = ny * width + nx;
+                if (value[i] - value[j]).abs() > threshold {
+                    pick[i] |= is_sky[i];
+                    pick[j] |= is_sky[j];
+                }
+            }
+        }
+    }
+    (0..width * height).filter(|&i| pick[i]).collect()
 }
 
 /// ACES filmic tonemap (Stephen Hill's RRT+ODT fit with the sRGB↔AP1 matrices), linear in,
@@ -424,7 +483,7 @@ impl WorldWeather {
             WeatherPreset::Fair => Self {
                 preset,
                 wind_mps: 5.0,
-                cloud_cover: 0.50,
+                cloud_cover: 0.30,
                 cloud_ceiling: 0.44,
                 fog_density: 0.00042,
                 fog_height_m: 190.0,
@@ -621,6 +680,7 @@ impl WorldWeather {
             thick_km,
             sigma_t,
             cumulus,
+            cover,
             threshold,
             scale,
         })
@@ -664,6 +724,7 @@ impl WorldWeather {
                 thick_km: 0.45,
                 sigma_t: 14.0,
                 cumulus: false,
+                cover: self.mid_cloud_cover.clamp(0.0, 1.0),
                 threshold: coverage_threshold(self.mid_cloud_cover.clamp(0.0, 1.0)),
                 scale: 1.0,
             });
@@ -675,6 +736,7 @@ impl WorldWeather {
                 thick_km: 0.6,
                 sigma_t: 1.6,
                 cumulus: false,
+                cover: self.high_cloud_cover.clamp(0.0, 1.0),
                 threshold: coverage_threshold(self.high_cloud_cover.clamp(0.0, 1.0)),
                 scale: 1.0,
             });
@@ -732,8 +794,107 @@ impl WorldWeather {
         smoothstep(0.5, 0.82, fib) * bm * lens
     }
 
+    /// Fair-weather cumulus as individual clouds: one per jittered cell of a `CU_CELL_KM` grid,
+    /// present where a broad coverage field allows. Each is a cluster of rising bubbles with a
+    /// flat base and domed tops somewhat wider than tall, a billowed (cauliflower) surface, and a
+    /// life cycle: it grows, then dissolves, and the cell later hosts a new cloud.
+    fn cumulus_density(&self, layer: &CloudLayer, p: Vec3, alt: f32, h: f32, detail: bool, shape_only: bool) -> f32 {
+        let (px, py) = self.advected_frame(CloudKind::Low, p);
+        let z = alt - layer.base_km;
+        let g = CU_CELL_KM;
+        let (ci, cj) = ((px / g).floor() as i32, (py / g).floor() as i32);
+        let size_k = 0.95 + 1.1 * layer.cover;
+        let mut best = -1.0f32;
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let (i, j) = (ci + di, cj + dj);
+                let h0 = cell_hash(i, j, 0, self.seed ^ 0xCC02);
+                let life_t = self.time_s / CU_LIFETIME_S + hash_unit(h0, 0);
+                let cycle = life_t.floor() as i32;
+                let phase = life_t - cycle as f32;
+                let hk = cell_hash(i, j, cycle, self.seed ^ 0xCC03);
+                let cx = (i as f32 + 0.15 + 0.7 * hash_unit(hk, 1)) * g;
+                let cy = (j as f32 + 0.15 + 0.7 * hash_unit(hk, 2)) * g;
+                // Fields of cumulus with clear lanes: presence follows a broad field at the centre.
+                let field = 0.5 + 0.5 * fbm3(Vec3::new(cx * 0.07, cy * 0.07, 0.0), 2, self.seed ^ 0xCC01);
+                let present = (layer.cover * CU_PRESENCE_GAIN + (field - 0.5) * 1.4).clamp(0.0, 1.0);
+                if hash_unit(hk, 0) > present {
+                    continue;
+                }
+                let life = (phase * PI).sin().max(0.0).powf(0.6);
+                // Many small clouds, few large ones.
+                let sz = hash_unit(hk, 3);
+                let r = g * (0.16 + 0.46 * sz * sz) * size_k * life;
+                if r < 0.02 {
+                    continue;
+                }
+                // A cloud is a cluster of rising bubbles: a main dome plus up to three offset
+                // turrets of different heights, so silhouettes are lumpy rather than round.
+                let hb = cell_hash(i, j, cycle, self.seed ^ 0xCC06);
+                let n_bub = 1 + (hash_unit(hb, 0) * 3.99) as usize;
+                for b in 0..n_bub {
+                    let (ox, oy, rb, tb) = if b == 0 {
+                        (0.0, 0.0, r, 0.8 + 0.8 * hash_unit(h0, 1))
+                    } else {
+                        let hbb = cell_hash(i, j, cycle * 8 + b as i32, self.seed ^ 0xCC07);
+                        let ang = hash_unit(hbb, 0) * 2.0 * PI;
+                        let off = r * (0.45 + 0.4 * hash_unit(hbb, 1));
+                        (ang.cos() * off, ang.sin() * off, r * (0.45 + 0.35 * hash_unit(hbb, 2)), 0.9 + 1.0 * hash_unit(hbb, 3))
+                    };
+                    // Fair-weather cumulus: height about 0.4–0.8 of the diameter (turrets up to 1),
+                    // capped by the layer.
+                    let top = (rb * tb).min(layer.thick_km);
+                    if z > top {
+                        continue;
+                    }
+                    let u = z / top;
+                    // Flat base, widest a third of the way up, domed above.
+                    let prof = (1.0 - ((u - 0.3).max(0.0) / 0.7).powi(2)).max(0.0).sqrt()
+                        * (0.82 + 0.18 * smoothstep(0.0, 0.3, u));
+                    let rad = rb * prof;
+                    if rad < 1e-3 {
+                        continue;
+                    }
+                    let (dx, dy) = (px - cx - ox, py - cy - oy);
+                    best = best.max(1.0 - (dx * dx + dy * dy).sqrt() / rad);
+                }
+            }
+        }
+        if best < -0.45 {
+            return 0.0;
+        }
+        if shape_only {
+            // Far shadow samples: the bubble shapes without their billowed surface.
+            return smoothstep(0.0, 0.22, best + 0.05) * smoothstep(0.0, 0.03, z);
+        }
+        // Cauliflower surface: billows a few hundred metres across, finer ones on top; little
+        // relief at the base, which stays flat.
+        let churn = self.time_s * LOW_DETAIL_CHURN_PER_S;
+        let q = Vec3::new(px, py, z + churn) / CU_BILLOW_KM;
+        let relief = 0.3 + 0.7 * smoothstep(0.0, 0.25, h);
+        let mut f = best + (worley3_billow(q, self.seed ^ 0xCC04) - 0.55) * 0.7 * relief;
+        if detail {
+            f += (worley3_billow(q * 2.8 + Vec3::splat(1.7), self.seed ^ 0xCC05) - 0.55) * 0.18 * relief;
+        }
+        smoothstep(0.0, 0.22, f) * smoothstep(0.0, 0.03, z)
+    }
+
     /// Cloud density in `[0, 1]` at planet-space position `p` (km). `detail` adds the
     /// high-frequency erosion; shadow rays skip it.
+    /// Density for shadow samples far from the shaded point, where surface detail no longer
+    /// matters: for cumulus only the bubble shapes, without the (costly) billow noise.
+    fn shadow_density_far(&self, layer: &CloudLayer, p: Vec3) -> f32 {
+        if layer.kind == CloudKind::Low && layer.cumulus {
+            let alt = p.length() - EARTH_RADIUS_KM;
+            let h = (alt - layer.base_km) / layer.thick_km;
+            if !(0.0..=1.0).contains(&h) {
+                return 0.0;
+            }
+            return self.cumulus_density(layer, p, alt, h, false, true);
+        }
+        self.cloud_density(layer, p, false)
+    }
+
     fn cloud_density(&self, layer: &CloudLayer, p: Vec3, detail: bool) -> f32 {
         let alt = p.length() - EARTH_RADIUS_KM;
         let h = (alt - layer.base_km) / layer.thick_km;
@@ -743,6 +904,7 @@ impl WorldWeather {
         match layer.kind {
             CloudKind::Altocumulus => return self.altocumulus_density(layer, p, alt, h, detail),
             CloudKind::Cirrus => return self.cirrus_density(layer, p, h, detail),
+            CloudKind::Low if layer.cumulus => return self.cumulus_density(layer, p, alt, h, detail, false),
             CloudKind::Low => {}
         }
         // Locally flat layer coordinates; one noise unit is 4 km (times the layer scale).
@@ -800,6 +962,7 @@ impl WorldWeather {
         }
         let path = t1 - t0;
         let n = match layer.kind {
+            // Coarse steps only find the clouds; inside them the march refines (see below).
             CloudKind::Low => (24.0 + (path / layer.thick_km * 2.0).min(16.0)) as usize,
             CloudKind::Altocumulus => (12.0 + (path / layer.thick_km).min(20.0)) as usize,
             CloudKind::Cirrus => 8,
@@ -825,20 +988,57 @@ impl WorldWeather {
         let mut scat = Vec3::ZERO;
         let mut depth_acc = 0.0f32;
         let mut w_acc = 0.0f32;
-        for s in 0..n {
-            let t = t0 + (s as f32 + jitter) * dt;
+        // Two-speed march: coarse steps through clear air; on entering cloud, back up one coarse
+        // step and continue at a quarter of it, so the visible surface is resolved to a fraction
+        // of an optical depth instead of wherever one jittered coarse step lands (edge grain).
+        // Back to coarse after a run of empty fine samples.
+        const REFINE: f32 = 4.0;
+        const EMPTY_TO_COARSE: u32 = 4;
+        let fine_dt = dt / REFINE;
+        let mut t = t0 + jitter * dt;
+        let mut fine = false;
+        let mut empty = 0u32;
+        // Fine samples already showed the air before here is clear: never back up past it.
+        let mut clear_to = t0;
+        let mut budget = n * 4;
+        while t < t1 && budget > 0 {
+            budget -= 1;
+            let step = if fine { fine_dt } else { dt };
             let p = ro + rd * t;
             let fade = 1.0 - smoothstep(0.6 * MAX_PATH_KM, MAX_PATH_KM, t - t0);
-            let d = self.cloud_density(layer, p, true) * fade;
+            // The finest detail (about 90 m) is smaller than a pixel beyond roughly 30 km, where it
+            // would only sparkle: drop it there, dithered by the jitter so no seam shows.
+            let d = self.cloud_density(layer, p, t < 25.0 + 10.0 * jitter) * fade;
             if d <= 1e-3 {
+                if fine {
+                    empty += 1;
+                    if empty >= EMPTY_TO_COARSE {
+                        fine = false;
+                        empty = 0;
+                        clear_to = t;
+                    }
+                }
+                t += step;
                 continue;
             }
+            if !fine {
+                fine = true;
+                empty = 0;
+                t = (t - dt + jitter * fine_dt).max(clear_to);
+                continue;
+            }
+            empty = 0;
+            // Inside, aim for about 0.35 optical depth per step, but never much past the fine
+            // step: a longer one from a thin fringe could skip a whole billow.
+            let dt = (0.35 / (d * layer.sigma_t)).clamp(fine_dt, 1.5 * fine_dt);
             // Raymarched optical depth toward the sun.
             let mut tau = 0.0f32;
             let mut prev = 0.0f32;
             for f in CLOUD_SHADOW_TAPS {
                 let dist = f * light_len;
-                tau += self.cloud_density(layer, p + sun * dist, false) * layer.sigma_t * (dist - prev);
+                let q = p + sun * dist;
+                let dens = if dist < 0.6 { self.cloud_density(layer, q, false) } else { self.shadow_density_far(layer, q) };
+                tau += dens * layer.sigma_t * (dist - prev);
                 prev = dist;
             }
             let mut s_sun = 0.0f32;
@@ -849,17 +1049,36 @@ impl WorldWeather {
                 b *= CLOUD_MS_SCATTERING;
             }
             // Optical depth to the layer top, for sky light coming down through the deck.
-            let alt = p.length() - EARTH_RADIUS_KM;
-            let h = ((alt - layer.base_km) / layer.thick_km).clamp(0.0, 1.0);
+            let alt_p = p.length() - EARTH_RADIUS_KM;
+            let h = ((alt_p - layer.base_km) / layer.thick_km).clamp(0.0, 1.0);
             let up_len = (1.0 - h) * layer.thick_km;
             let mut tau_up = 0.0f32;
             for f in [0.2f32, 0.55, 0.9] {
-                tau_up += self.cloud_density(layer, p + Vec3::Z * (f * up_len), false) * layer.sigma_t * up_len / 3.0;
+                tau_up += self.shadow_density_far(layer, p + Vec3::Z * (f * up_len)) * layer.sigma_t * up_len / 3.0;
             }
             let sun_light = sky.sun_at(p);
-            // Deep multiple scattering the octave series cannot reach: diffuse (two-stream)
-            // transmission T_d = 1 / (1 + 0.75 (1 - g) τ), weighted toward optically thick regions.
-            let diffuse = sun_light * (sun.z.max(0.0) * diffuse_transmission(tau) * (1.0 - (-tau / 8.0).exp()) / PI);
+            // Optical depth on the far side, along the beam away from the sun, to the layer edge.
+            let to_edge = if sun.z > 1e-3 {
+                (alt_p - layer.base_km) / sun.z
+            } else if sun.z < -1e-3 {
+                (layer.base_km + layer.thick_km - alt_p) / -sun.z
+            } else {
+                light_len
+            };
+            let far_len = to_edge.clamp(0.0, light_len);
+            let mut tau_far = 0.0f32;
+            for f in [0.15f32, 0.45, 0.8] {
+                tau_far += self.shadow_density_far(layer, p - sun * (f * far_len)) * layer.sigma_t * far_len / 3.0;
+            }
+            // Deep multiple scattering the octave series cannot reach: the two-stream diffuse
+            // field along the beam. In a conservative slab it falls linearly with depth, from
+            // about E/π at the sunlit face to T_d·E/π (half that at the very boundary) at the far
+            // one, where T_d = 1 / (1 + k τ) and k = ¾(1 − g). It only exists once the beam has
+            // been scattered out of its (strongly forward) direction: weight by 1 − e^(−2(1−g)τ).
+            let k = 0.75 * (1.0 - CLOUD_DIFFUSE_G);
+            let tau_tot = tau + tau_far;
+            let field = (0.5 + k * tau_far) / (1.0 + k * tau_tot);
+            let diffuse = sun_light * (field * (1.0 - (-2.0 * (1.0 - CLOUD_DIFFUSE_G) * tau_tot).exp()) / PI);
             // Sky light from above. Single scattering of a uniform hemisphere gives L/2, but in a
             // conservative medium multiple scattering drives the interior radiance toward the
             // incident L itself, attenuated by diffuse transmission from the layer top.
@@ -875,6 +1094,7 @@ impl WorldWeather {
             if trans < 0.01 {
                 break;
             }
+            t += dt;
         }
         if w_acc < 1e-4 {
             return None;
@@ -1205,8 +1425,12 @@ mod tests {
         assert!(fog.aerial_fog_factor(300.0, 5.0) > 0.92);
         assert!(storm.water_roughness() > fair.water_roughness());
 
-        let sky_fair = fair.evaluate_sky_rgb(Vec3::new(0.4, 0.6, 0.5));
-        assert!(sky_fair[2] > sky_fair[0], "fair zenith sky must be blue");
+        let mut clear = fair.clone();
+        clear.cloud_cover = 0.0;
+        clear.mid_cloud_cover = 0.0;
+        clear.high_cloud_cover = 0.0;
+        let sky_fair = clear.evaluate_sky_rgb(Vec3::new(0.4, 0.6, 0.5));
+        assert!(sky_fair[2] > sky_fair[0], "fair clear sky must be blue");
     }
 
     const ALL: [WeatherPreset; 6] = [
@@ -1497,5 +1721,100 @@ mod tests {
         assert!(big > 10.0 * tiny && big > 1.0, "low layer: 1 s change {tiny}, 10 min change {big}");
         assert!(w.cloud_wind_mps(CloudKind::Low) < w.cloud_wind_mps(CloudKind::Altocumulus));
         assert!(w.cloud_wind_mps(CloudKind::Altocumulus) < w.cloud_wind_mps(CloudKind::Cirrus));
+    }
+
+    /// Fraction of ground columns under at least optical depth 1 of the low layer.
+    fn low_area_fraction(w: &WorldWeather) -> f32 {
+        let layer = w.cloud_layer().unwrap();
+        let (mut hit, mut n) = (0usize, 0usize);
+        for j in 0..48 {
+            for i in 0..48 {
+                let (x, y) = (i as f32 * 0.83 - 20.0, j as f32 * 0.79 - 19.0);
+                let mut tau = 0.0;
+                for k in 0..16 {
+                    let z = layer.base_km + (k as f32 + 0.5) / 16.0 * layer.thick_km;
+                    let p = Vec3::new(x, y, EARTH_RADIUS_KM + z);
+                    tau += w.cloud_density(&layer, p, false) * layer.sigma_t * layer.thick_km / 16.0;
+                }
+                hit += (tau > 1.0) as usize;
+                n += 1;
+            }
+        }
+        hit as f32 / n as f32
+    }
+
+    #[test]
+    fn cumulus_cover_is_an_area_fraction() {
+        // Below 0.6 the requested cover is the fraction of sky the cumulus hide; above, the
+        // field saturates (beyond that a sky turns into stratocumulus).
+        let mut prev = 0.0;
+        for cover in [0.1f32, 0.2, 0.3, 0.5, 0.7] {
+            let mut area = 0.0;
+            for seed in [1u64, 2, 3] {
+                let mut w = WorldWeather::from_preset(WeatherPreset::Fair, seed);
+                w.cloud_cover = cover;
+                area += low_area_fraction(&w) / 3.0;
+            }
+            assert!(area > prev, "area not increasing at cover {cover}: {area}");
+            if cover <= 0.5 {
+                assert!((area - cover).abs() < 0.06, "cover {cover} gives area {area}");
+            }
+            prev = area;
+        }
+    }
+
+    #[test]
+    fn cumulus_bases_are_grey_under_bright_sunlit_faces() {
+        // Thick cumulus diffuse sunlight: their flat bases pass on a few tenths of what the
+        // sunlit faces reflect (plus ground and sky light), not the same brightness.
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, 4);
+        w.cloud_cover = 0.5;
+        w.sun_elev_deg = 45.0;
+        let layer = w.cloud_layer().unwrap();
+        let sky = w.sky();
+        let ro = SkyState::view_origin();
+        let (mut n, mut lb) = (0, 0.0f32);
+        for j in 0..80 {
+            for i in 0..80 {
+                let (x, y) = (i as f32 * 0.05 - 2.0, j as f32 * 0.05 - 2.0);
+                let p = Vec3::new(x, y, ro.z + layer.base_km + 0.1);
+                let mut c = 0.0;
+                for k in 0..40 {
+                    let q = Vec3::new(x, y, ro.z + layer.base_km + (k as f32 + 0.5) / 40.0 * layer.thick_km);
+                    c += w.cloud_density(&layer, q, false) * layer.sigma_t * layer.thick_km / 40.0;
+                }
+                if c < 25.0 { continue; }
+                let d = (p - ro).normalize();
+                if let Some(h) = w.march_clouds(&sky, &layer, d, 0.5) {
+                    if h.transmittance < 0.05 { lb += luminance(h.scattered); n += 1; }
+                }
+            }
+        }
+        let sun = sky.sun_dir;
+        // A sunlit face seen with the sun behind the viewer, low in the sky.
+        let (mut m, mut ls) = (0, 0.0f32);
+        for i in 0..2000 {
+            let u = (i as f32 * 0.618_034).fract();
+            let v = (i as f32 * 0.754_878).fract();
+            let az = sun.y.atan2(sun.x) + PI + (u - 0.5) * 1.2;
+            let el = (4.0 + v * 20.0f32).to_radians();
+            let d = Vec3::new(el.cos() * az.cos(), el.cos() * az.sin(), el.sin());
+            if let Some(h) = w.march_clouds(&sky, &layer, d, 0.5) {
+                if h.transmittance < 0.05 { ls += luminance(h.scattered); m += 1; }
+            }
+        }
+        assert!(n > 200 && m > 200, "too few samples: {n} bases, {m} faces");
+        let ratio = (lb / n as f32) / (ls / m as f32);
+        assert!((0.25..0.6).contains(&ratio), "base / sunlit face = {ratio}");
+    }
+
+    #[test]
+    fn sky_edges_pick_both_sides_of_a_step_and_only_sky() {
+        // A 6×3 image, dark left half and bright right half; the bottom row is not sky.
+        let (w, h) = (6, 3);
+        let value: Vec<f32> = (0..w * h).map(|i| if i % w < 3 { 0.2 } else { 0.8 }).collect();
+        let is_sky: Vec<bool> = (0..w * h).map(|i| i / w < 2).collect();
+        assert_eq!(sky_edge_pixels(w, h, &value, &is_sky, 0.1), vec![2, 3, 8, 9]);
+        assert!(sky_edge_pixels(w, h, &value, &is_sky, 0.7).is_empty());
     }
 }

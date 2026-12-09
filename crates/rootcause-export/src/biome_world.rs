@@ -9,7 +9,8 @@ use crate::{encode_rcsi_instances, encode_rgba_png, PrebakedTerrainPbr};
 use glam::{Vec2, Vec3};
 use std::f32::consts::PI;
 use rootcause_atmo::{
-    aces_filmic, albedo_to_linear, decode_display, encode_display, SkyState, SurfaceLighting, WeatherPreset, WorldWeather,
+    aces_filmic, albedo_to_linear, decode_display, encode_display, sky_edge_pixels, SkyState, SurfaceLighting,
+    WeatherPreset, WorldWeather, SKY_AA_OFFSETS,
 };
 use rootcause_core::{
     fbm3, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
@@ -2572,7 +2573,70 @@ fn render_terrain_and_water_pass(
         }
     }
 
+    antialias_sky_edges(weather, &sky, cam, aspect, width, height, is_fjord_mode, &mut color_buf, &depth_buf);
     (color_buf, depth_buf)
+}
+
+/// Supersample the sky where it has sharp detail (cloud silhouettes): sky pixels whose display
+/// luminance differs from a neighbour's get four more rotated-grid samples, averaged in linear
+/// light. Terrain pixels are left to the renderer's own SSAA.
+#[allow(clippy::too_many_arguments)]
+fn antialias_sky_edges(
+    weather: &WorldWeather,
+    sky: &SkyState,
+    cam: &RenderCam,
+    aspect: f32,
+    width: usize,
+    height: usize,
+    is_fjord_mode: bool,
+    color_buf: &mut [[f32; 3]],
+    depth_buf: &[f32],
+) {
+    const EDGE_THRESHOLD: f32 = 0.12;
+    let ray = |x: f32, y: f32| {
+        cam.ray_dir(2.0 * x / width as f32 - 1.0, 1.0 - 2.0 * y / height as f32, aspect)
+    };
+    let centre = |i: usize| ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5);
+    let is_sky: Vec<bool> = (0..width * height)
+        .map(|i| {
+            let (x, y) = centre(i);
+            depth_buf[i] >= cam.max_dist && (is_fjord_mode || ray(x, y).z >= 0.0)
+        })
+        .collect();
+    let value: Vec<f32> = color_buf.iter().map(|c| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).collect();
+    let picked = sky_edge_pixels(width, height, &value, &is_sky, EDGE_THRESHOLD);
+    if picked.is_empty() {
+        return;
+    }
+    let resample = |i: usize, c: [f32; 3]| {
+        let (x, y) = centre(i);
+        let mut acc = decode_display(c);
+        for (ox, oy) in SKY_AA_OFFSETS {
+            acc += decode_display(weather.evaluate_sky_rgb_with(sky, ray(x + ox, y + oy)));
+        }
+        encode_display(acc / 5.0)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let results: Vec<(usize, [f32; 3])> = {
+        let threads = std::thread::available_parallelism().map(|p| p.get().clamp(1, 8)).unwrap_or(4);
+        let per = picked.len().div_ceil(threads);
+        let colors = &*color_buf;
+        std::thread::scope(|sc| {
+            let handles: Vec<_> = picked
+                .chunks(per)
+                .map(|part| {
+                    let resample = &resample;
+                    sc.spawn(move || part.iter().map(|&i| (i, resample(i, colors[i]))).collect::<Vec<_>>())
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        })
+    };
+    #[cfg(target_arch = "wasm32")]
+    let results: Vec<(usize, [f32; 3])> = picked.iter().map(|&i| (i, resample(i, color_buf[i]))).collect();
+    for (i, c) in results {
+        color_buf[i] = c;
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@
 //! threads; tonemapping matches the biome renderer (exposure, ACES fit, gamma 2.2).
 
 use glam::Vec3;
-use rootcause_atmo::{aces_filmic, WeatherPreset, WorldWeather};
+use rootcause_atmo::{aces_filmic, sky_edge_pixels, WeatherPreset, WorldWeather, SKY_AA_OFFSETS};
 use std::collections::HashMap;
 use std::io::Write;
 
@@ -61,35 +61,83 @@ fn main() {
     let sky = w.sky();
     let vig = f("vig", 0.0);
 
-    let mut px = vec![0u8; width * height * 3];
+    let ray = |x: f32, y: f32| {
+        let nx = 2.0 * x / width as f32 - 1.0;
+        let ny = 1.0 - 2.0 * y / height as f32;
+        (fwd + right * (nx * tan_h) + up * (ny * tan_v)).normalize()
+    };
+    let radiance = |rd: Vec3| {
+        if rd.z < 0.0 {
+            Vec3::splat(0.02) + w.sun_glare(&sky, rd) * w.exposure
+        } else {
+            (w.sky_radiance_at(&sky, rd, true) + w.sun_glare(&sky, rd)) * w.exposure
+        }
+    };
+    let display_luma = |l: Vec3| {
+        let t = aces_filmic(l.to_array());
+        (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).powf(1.0 / 2.2)
+    };
     let threads = 4;
     let rows = height.div_ceil(threads);
+
+    // One sample per pixel, in linear light.
+    let mut lin = vec![Vec3::ZERO; width * height];
     std::thread::scope(|sc| {
-        for (ci, chunk) in px.chunks_mut(rows * width * 3).enumerate() {
-            let (w, sky) = (&w, &sky);
+        for (ci, chunk) in lin.chunks_mut(rows * width).enumerate() {
+            let (ray, radiance) = (&ray, &radiance);
             sc.spawn(move || {
-                for (ri, row) in chunk.chunks_mut(width * 3).enumerate() {
-                    let y = ci * rows + ri;
-                    let ny = 1.0 - 2.0 * (y as f32 + 0.5) / height as f32;
-                    for x in 0..width {
-                        let nx = 2.0 * (x as f32 + 0.5) / width as f32 - 1.0;
-                        let rd = (fwd + right * (nx * tan_h) + up * (ny * tan_v)).normalize();
-                        let l = if rd.z < 0.0 {
-                            Vec3::splat(0.02) + w.sun_glare(sky, rd) * w.exposure
-                        } else {
-                            (w.evaluate_sky_radiance(rd) + w.sun_glare(sky, rd)) * w.exposure
-                        };
-                        // Lens vignette: falls off with the squared radius, `vig` at the corners.
-                        let l = l * (1.0 - vig * 0.5 * (nx * nx + ny * ny));
-                        let t = aces_filmic(l.to_array());
-                        for c in 0..3 {
-                            row[x * 3 + c] = (t[c].powf(1.0 / 2.2) * 255.0 + 0.5) as u8;
-                        }
-                    }
+                for (k, l) in chunk.iter_mut().enumerate() {
+                    let i = ci * rows * width + k;
+                    *l = radiance(ray((i % width) as f32 + 0.5, (i / width) as f32 + 0.5));
                 }
             });
         }
     });
+    // Supersample cloud silhouettes and other sharp sky detail (`aa=0` turns it off).
+    if f("aa", 1.0) > 0.0 {
+        let value: Vec<f32> = lin.iter().map(|&l| display_luma(l)).collect();
+        let is_sky: Vec<bool> = (0..width * height)
+            .map(|i| ray((i % width) as f32 + 0.5, (i / width) as f32 + 0.5).z >= 0.0)
+            .collect();
+        let picked = sky_edge_pixels(width, height, &value, &is_sky, f("aa_thresh", 0.12));
+        let per = picked.len().div_ceil(threads).max(1);
+        let results: Vec<Vec<(usize, Vec3)>> = std::thread::scope(|sc| {
+            let handles: Vec<_> = picked
+                .chunks(per)
+                .map(|part| {
+                    let (ray, radiance, lin) = (&ray, &radiance, &lin);
+                    sc.spawn(move || {
+                        part.iter()
+                            .map(|&i| {
+                                let (x, y) = ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5);
+                                let mut acc = lin[i];
+                                for (ox, oy) in SKY_AA_OFFSETS {
+                                    acc += radiance(ray(x + ox, y + oy));
+                                }
+                                (i, acc / 5.0)
+                            })
+                            .collect()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for (i, l) in results.into_iter().flatten() {
+            lin[i] = l;
+        }
+        eprintln!("aa: supersampled {} of {} pixels", picked.len(), width * height);
+    }
+
+    let mut px = vec![0u8; width * height * 3];
+    for (i, &l) in lin.iter().enumerate() {
+        let nx = 2.0 * ((i % width) as f32 + 0.5) / width as f32 - 1.0;
+        let ny = 1.0 - 2.0 * ((i / width) as f32 + 0.5) / height as f32;
+        // Lens vignette: falls off with the squared radius, `vig` at the corners.
+        let t = aces_filmic((l * (1.0 - vig * 0.5 * (nx * nx + ny * ny))).to_array());
+        for c in 0..3 {
+            px[i * 3 + c] = (t[c].powf(1.0 / 2.2) * 255.0 + 0.5) as u8;
+        }
+    }
     let mut file = std::fs::File::create(&out).expect("create output");
     write!(file, "P6\n{width} {height}\n255\n").unwrap();
     file.write_all(&px).unwrap();
