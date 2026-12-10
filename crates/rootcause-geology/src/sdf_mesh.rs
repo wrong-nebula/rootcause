@@ -283,11 +283,12 @@ pub fn extract_watertight_rock_mesh(
     let mut vals = vec![1.0f32; res * res * res];
     let gidx = |x: usize, y: usize, z: usize| -> usize { (z * res + y) * res + x };
 
-    for z in 0..res {
+    let sample_slice = |z: usize, z_slice: &mut [f32]| {
         let pz = -half_extent + z as f32 * step;
         for y in 0..res {
             let py = -half_extent + y as f32 * step;
-            for x in 0..res {
+            let row = &mut z_slice[y * res..(y + 1) * res];
+            for (x, cell) in row.iter_mut().enumerate() {
                 let px = -half_extent + x as f32 * step;
                 let mut v = if x == 0 || y == 0 || z == 0 || x == res - 1 || y == res - 1 || z == res - 1 {
                     // Hard positive air shell around grid boundary guarantees 0 open boundary edges!
@@ -299,9 +300,33 @@ pub fn extract_watertight_rock_mesh(
                 if v.abs() < 1e-6 {
                     v = 1e-6;
                 }
-                vals[gidx(x, y, z)] = v;
+                *cell = v;
             }
         }
+    };
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let threads = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(4)
+            .clamp(1, 8);
+        let slices_per_chunk = res.div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            let sample_ref = &sample_slice;
+            for (chunk_idx, chunk) in vals.chunks_mut(slices_per_chunk * res * res).enumerate() {
+                let z0 = chunk_idx * slices_per_chunk;
+                scope.spawn(move || {
+                    for (dz, z_slice) in chunk.chunks_exact_mut(res * res).enumerate() {
+                        sample_ref(z0 + dz, z_slice);
+                    }
+                });
+            }
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    for (z, z_slice) in vals.chunks_exact_mut(res * res).enumerate() {
+        sample_slice(z, z_slice);
     }
 
     // 2. Freudenthal 6-tet Marching Tetrahedra with shared-edge vertex cache
@@ -519,7 +544,7 @@ pub fn extract_watertight_rock_mesh(
         area_normals[tri[2] as usize] += fn_vec;
     }
 
-    for (i, &p_local) in positions.iter().enumerate() {
+    let shade_vertex = |i: usize, p_local: Vec3| -> (Vertex, f32) {
         let n_sdf = field.normal(p_local);
         let n_mesh = area_normals[i].normalize_or_zero();
         let n = (n_mesh * 0.65 + n_sdf * 0.35).normalize_or_zero();
@@ -563,7 +588,7 @@ pub fn extract_watertight_rock_mesh(
         };
 
         let p_world = p_local + Vec3::Z * z_shift;
-        prim.vertices.push(Vertex {
+        let vert = Vertex {
             position: p_world.to_array(),
             normal: n.to_array(),
             uv,
@@ -571,11 +596,66 @@ pub fn extract_watertight_rock_mesh(
             color: [rgb[0], rgb[1], rgb[2], 1.0],
             joints: [0; 4],
             weights: [1.0, 0.0, 0.0, 0.0],
-        });
+        };
 
         // Crevice / moisture retention score (used by habitat moss colonizer)
-        let crevice = (1.0 - ao) * 0.7 + frac.open_rind * 0.5 - if frac.is_fresh_face { 0.85 } else { 0.0 };
-        crevice_scores.push(crevice.clamp(-1.0, 1.0));
+        let crevice =
+            (1.0 - ao) * 0.7 + frac.open_rind * 0.5 - if frac.is_fresh_face { 0.85 } else { 0.0 };
+        (vert, crevice.clamp(-1.0, 1.0))
+    };
+
+    let vert_count = positions.len();
+    let default_vert = Vertex {
+        position: [0.0; 3],
+        normal: [0.0, 0.0, 1.0],
+        uv: [0.0; 2],
+        uv2: [0.0; 2],
+        color: [1.0; 4],
+        joints: [0; 4],
+        weights: [1.0, 0.0, 0.0, 0.0],
+    };
+    prim.vertices.resize(vert_count, default_vert);
+    crevice_scores.resize(vert_count, 0.0f32);
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if vert_count >= 128 {
+        let threads = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(4)
+            .clamp(1, 8);
+        let chunk_size = vert_count.div_ceil(threads).max(1);
+        std::thread::scope(|scope| {
+            let shade_ref = &shade_vertex;
+            let pos_slice = positions.as_slice();
+            for (chunk_idx, (v_ch, c_ch)) in prim
+                .vertices
+                .chunks_mut(chunk_size)
+                .zip(crevice_scores.chunks_mut(chunk_size))
+                .enumerate()
+            {
+                let i0 = chunk_idx * chunk_size;
+                scope.spawn(move || {
+                    for (di, (v_out, c_out)) in v_ch.iter_mut().zip(c_ch.iter_mut()).enumerate() {
+                        let idx = i0 + di;
+                        let (v, cr) = shade_ref(idx, pos_slice[idx]);
+                        *v_out = v;
+                        *c_out = cr;
+                    }
+                });
+            }
+        });
+    } else {
+        for (i, &p_local) in positions.iter().enumerate() {
+            let (v, cr) = shade_vertex(i, p_local);
+            prim.vertices[i] = v;
+            crevice_scores[i] = cr;
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    for (i, &p_local) in positions.iter().enumerate() {
+        let (v, cr) = shade_vertex(i, p_local);
+        prim.vertices[i] = v;
+        crevice_scores[i] = cr;
     }
     prim.indices = indices;
     mesh.primitives.push(prim);

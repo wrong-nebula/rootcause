@@ -161,8 +161,8 @@ pub fn compute_svf(hf: &HeightField, radius_m: f32, azimuths: usize) -> Vec<f32>
         .collect();
 
     let mut svf = vec![1.0f32; n];
-    for y in 0..h {
-        for x in 0..w {
+    let eval_row = |y: usize, row_out: &mut [f32]| {
+        for (x, out_cell) in row_out.iter_mut().enumerate() {
             let [wx0, wy0] = hf.world_xy(x, y);
             let z0 = hf.get(x, y);
             let mut sum_sin = 0.0f32;
@@ -190,7 +190,36 @@ pub fn compute_svf(hf: &HeightField, radius_m: f32, azimuths: usize) -> Vec<f32>
                 sum_sin += max_tan / (1.0 + max_tan * max_tan).sqrt();
             }
 
-            svf[y * w + x] = (1.0 - sum_sin / az_count as f32).clamp(0.0, 1.0);
+            *out_cell = (1.0 - sum_sin / az_count as f32).clamp(0.0, 1.0);
+        }
+    };
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if n >= 1024 && w > 0 {
+        let threads = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(4)
+            .clamp(1, 8);
+        if threads > 1 {
+            let rows_per_chunk = h.div_ceil(threads).max(1);
+            std::thread::scope(|scope| {
+                let eval_ref = &eval_row;
+                for (chunk_idx, chunk) in svf.chunks_mut(rows_per_chunk * w).enumerate() {
+                    let y0 = chunk_idx * rows_per_chunk;
+                    scope.spawn(move || {
+                        for (dy, row) in chunk.chunks_exact_mut(w).enumerate() {
+                            eval_ref(y0 + dy, row);
+                        }
+                    });
+                }
+            });
+            return svf;
+        }
+    }
+
+    for (y, row) in svf.chunks_exact_mut(w.max(1)).enumerate() {
+        if w > 0 {
+            eval_row(y, row);
         }
     }
     svf
@@ -230,7 +259,7 @@ pub fn compute_openness(hf: &HeightField, radius_m: f32) -> OpennessMap {
     let mut negative_rad = vec![FRAC_PI_2; n];
     let mut differential_rad = vec![0.0f32; n];
 
-    for y in 0..h {
+    let eval_row = |y: usize, pos_row: &mut [f32], neg_row: &mut [f32], diff_row: &mut [f32]| {
         for x in 0..w {
             let [wx0, wy0] = hf.world_xy(x, y);
             let z0 = hf.get(x, y);
@@ -270,10 +299,62 @@ pub fn compute_openness(hf: &HeightField, radius_m: f32) -> OpennessMap {
             }
             let pos = sum_pos / 8.0;
             let neg = sum_neg / 8.0;
-            let idx = y * w + x;
-            positive_rad[idx] = pos;
-            negative_rad[idx] = neg;
-            differential_rad[idx] = 0.5 * (pos - neg);
+            pos_row[x] = pos;
+            neg_row[x] = neg;
+            diff_row[x] = 0.5 * (pos - neg);
+        }
+    };
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let ran_parallel = if n >= 1024 && w > 0 {
+        let threads = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(4)
+            .clamp(1, 8);
+        if threads > 1 {
+            let rows_per_chunk = h.div_ceil(threads).max(1);
+            let chunk_len = rows_per_chunk * w;
+            std::thread::scope(|scope| {
+                let eval_ref = &eval_row;
+                for (chunk_idx, ((p_ch, n_ch), d_ch)) in positive_rad
+                    .chunks_mut(chunk_len)
+                    .zip(negative_rad.chunks_mut(chunk_len))
+                    .zip(differential_rad.chunks_mut(chunk_len))
+                    .enumerate()
+                {
+                    let y0 = chunk_idx * rows_per_chunk;
+                    scope.spawn(move || {
+                        for (dy, ((pr, nr), dr)) in p_ch
+                            .chunks_exact_mut(w)
+                            .zip(n_ch.chunks_exact_mut(w))
+                            .zip(d_ch.chunks_exact_mut(w))
+                            .enumerate()
+                        {
+                            eval_ref(y0 + dy, pr, nr, dr);
+                        }
+                    });
+                }
+            });
+            true
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    #[cfg(target_arch = "wasm32")]
+    let ran_parallel = false;
+
+    if !ran_parallel && w > 0 {
+        for y in 0..h {
+            let r0 = y * w;
+            let r1 = r0 + w;
+            eval_row(
+                y,
+                &mut positive_rad[r0..r1],
+                &mut negative_rad[r0..r1],
+                &mut differential_rad[r0..r1],
+            );
         }
     }
 

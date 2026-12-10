@@ -173,12 +173,44 @@ pub fn export_flora_glb_with_terrain_pbr(
         idx
     };
 
-    // 1. Pack embedded procedural PNG textures
-    let mut images_json: Vec<Value> = Vec::new();
-    let mut textures_json: Vec<Value> = Vec::new();
-    for (ti, tex) in remapped.textures.iter().enumerate() {
-        let png_bytes = encode_rgba_png(tex.width, tex.height, &tex.rgba);
-        let bv_idx = push_bytes(&mut bin, &mut buffer_views, &png_bytes, None);
+    // 1. Pack embedded procedural PNG textures (encoded concurrently in deterministic slot order)
+    let encoded_pngs: Vec<Vec<u8>> = {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            if remapped.textures.len() > 1 {
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = remapped
+                        .textures
+                        .iter()
+                        .map(|tex| scope.spawn(move || encode_rgba_png(tex.width, tex.height, &tex.rgba)))
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|h| h.join().expect("PNG encoder worker panicked"))
+                        .collect()
+                })
+            } else {
+                remapped
+                    .textures
+                    .iter()
+                    .map(|tex| encode_rgba_png(tex.width, tex.height, &tex.rgba))
+                    .collect()
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            remapped
+                .textures
+                .iter()
+                .map(|tex| encode_rgba_png(tex.width, tex.height, &tex.rgba))
+                .collect()
+        }
+    };
+
+    let mut images_json: Vec<Value> = Vec::with_capacity(remapped.textures.len());
+    let mut textures_json: Vec<Value> = Vec::with_capacity(remapped.textures.len());
+    for ((ti, tex), png_bytes) in remapped.textures.iter().enumerate().zip(encoded_pngs.iter()) {
+        let bv_idx = push_bytes(&mut bin, &mut buffer_views, png_bytes, None);
         let img_idx = images_json.len();
         images_json.push(json!({
             "name": tex.name,

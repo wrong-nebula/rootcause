@@ -243,191 +243,242 @@ pub fn generate_procedural_pbr_maps(
         ProceduralMaterialKind::DesertSand => (1.8, 0.7),
     };
 
-    for py in 0..res {
+    let eval_texel = |px: usize, py: usize| -> (f32, f32, [f32; 3]) {
+        let u = px as f32 / res as f32;
         let v = py as f32 / res as f32;
-        for px in 0..res {
-            let u = px as f32 / res as f32;
-            let idx = py * res + px;
-
-            match kind {
-                ProceduralMaterialKind::BarkPine => {
-                    // Plated scaly reddish-brown pine bark with deep vertical fissures
-                    let warp = (periodic_fbm(u, v, 4, 2, 3, s32) - 0.5) * 0.14;
-                    let plates = periodic_ridged(u + warp, v, 8, 3, 4, s32 ^ 11);
-                    let micro = periodic_fbm(u, v, 24, 12, 2, s32 ^ 29);
-                    let h = (plates * 0.78 + micro * 0.22).clamp(0.0, 1.0);
-                    let crevice = (1.0 - plates).powf(1.8);
-                    height[idx] = h;
-                    rough[idx] = (base_roughness - 0.08 + crevice * 0.18 + micro * 0.06).clamp(0.58, 0.98);
-                    let shade = 0.56 + 0.44 * h;
-                    albedo_lin[idx] = [
-                        (shade * (1.06 - crevice * 0.18)).clamp(0.18, 1.0),
-                        (shade * (0.94 - crevice * 0.22)).clamp(0.14, 1.0),
-                        (shade * (0.86 - crevice * 0.26)).clamp(0.12, 1.0),
-                    ];
-                }
-                ProceduralMaterialKind::BarkRedwood => {
-                    // Deep vertical fibrous cinnamon furrows
-                    let warp = (periodic_fbm(u, v, 3, 2, 3, s32) - 0.5) * 0.10;
-                    let furrow = periodic_ridged(u + warp, v, 14, 2, 4, s32 ^ 37);
-                    let fiber = periodic_fbm(u, v, 36, 4, 2, s32 ^ 53);
-                    let h = (furrow * 0.76 + fiber * 0.24).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.78 + (1.0 - h) * 0.20).clamp(0.72, 0.99);
-                    let shade = 0.48 + 0.52 * h;
-                    albedo_lin[idx] = [
-                        (shade * 1.12).clamp(0.18, 1.0),
-                        (shade * 0.88).clamp(0.12, 1.0),
-                        (shade * 0.78).clamp(0.10, 1.0),
-                    ];
-                }
-                ProceduralMaterialKind::BarkBirch => {
-                    // Iconic papery white birch bark with dark horizontal lenticel dashes & subtle peel
-                    let grain = periodic_fbm(u, v, 4, 14, 3, s32 ^ 71);
-                    let lenticel_raw = periodic_noise(u, v, 4, 32, s32 ^ 89)
-                        * periodic_noise(u + 0.25, v, 8, 24, s32 ^ 97);
-                    let lenticel = ((lenticel_raw - 0.44) * 5.2).clamp(0.0, 1.0);
-                    let peel = (periodic_ridged(u, v, 3, 10, 3, s32 ^ 113) - 0.65).max(0.0) * 1.6;
-                    let h = (0.68 + grain * 0.18 - lenticel * 0.45 - peel * 0.18).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.58 + lenticel * 0.34 + grain * 0.12).clamp(0.45, 0.97);
-                    let dark = 1.0 - lenticel * 0.78;
-                    let tint = 0.86 + grain * 0.14;
-                    albedo_lin[idx] = [
-                        (tint * dark).clamp(0.12, 1.0),
-                        (tint * dark * 0.98).clamp(0.11, 1.0),
-                        (tint * dark * 0.94).clamp(0.10, 1.0),
-                    ];
-                }
-                ProceduralMaterialKind::BarkBeech => {
-                    // Smooth silver-gray elephant-skin bark with fine horizontal growth rings & lichen
-                    let ring = periodic_fbm(u, v, 4, 16, 3, s32 ^ 131);
-                    let lichen = (periodic_fbm(u, v, 10, 10, 3, s32 ^ 149) - 0.58).max(0.0) * 2.2;
-                    let h = (0.52 + (ring - 0.5) * 0.42 + lichen * 0.16).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (base_roughness - 0.06 + (1.0 - ring) * 0.14 + lichen * 0.12).clamp(0.55, 0.96);
-                    let s = 0.80 + 0.20 * h;
-                    albedo_lin[idx] = [
-                        (s * (1.0 - lichen * 0.08)).clamp(0.25, 1.0),
-                        (s * (1.0 + lichen * 0.06)).clamp(0.25, 1.0),
-                        (s * (0.98 - lichen * 0.06)).clamp(0.25, 1.0),
-                    ];
-                }
-                ProceduralMaterialKind::BarkMaple | ProceduralMaterialKind::BarkBanana | ProceduralMaterialKind::BarkStem => {
-                    let striation = periodic_fbm(u, v, 16, 4, 3, s32 ^ 173);
-                    let fine = periodic_fbm(u, v, 24, 12, 2, s32 ^ 191);
-                    let h = (striation * 0.65 + fine * 0.35).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (base_roughness - 0.08 + (1.0 - h) * 0.18).clamp(0.45, 0.96);
-                    let s = 0.74 + 0.26 * h;
-                    albedo_lin[idx] = [s, s, s * 0.97];
-                }
-                ProceduralMaterialKind::BarkWillow => {
-                    // Interlaced diamond-braided willow fissures
-                    let diag1 = periodic_ridged(u + v * 0.4, v, 10, 4, 3, s32 ^ 211);
-                    let diag2 = periodic_ridged(u - v * 0.4, v, 10, 4, 3, s32 ^ 227);
-                    let h = (diag1.max(diag2) * 0.82 + periodic_fbm(u, v, 20, 12, 2, s32 ^ 239) * 0.18)
-                        .clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.74 + (1.0 - h) * 0.22).clamp(0.66, 0.98);
-                    let s = 0.58 + 0.42 * h;
-                    albedo_lin[idx] = [s, s * 0.97, s * 0.92];
-                }
-                ProceduralMaterialKind::RockGranite | ProceduralMaterialKind::RockFjord => {
-                    // Crystalline quartz/feldspar/biotite speckles + fracture micro-facets
-                    let facet = periodic_ridged(u, v, 6, 6, 4, s32 ^ 307);
-                    let crystal = periodic_noise(u, v, 48, 48, s32 ^ 317);
-                    let biotite = if crystal < 0.22 { 0.55 } else if crystal > 0.84 { 1.12 } else { 0.96 };
-                    let h = (facet * 0.72 + crystal * 0.28).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (base_roughness - 0.10 + (1.0 - facet) * 0.18 + if crystal > 0.84 { -0.14 } else { 0.0 })
-                        .clamp(0.42, 0.98);
-                    let s = (0.72 + 0.28 * facet) * biotite;
-                    albedo_lin[idx] = [s.clamp(0.25, 1.0), s.clamp(0.25, 1.0), (s * 1.01).clamp(0.25, 1.0)];
-                }
-                ProceduralMaterialKind::RockSandstone => {
-                    // Horizontal cross-bedded sedimentary micro-laminae + quartz sand grit
-                    let warp = (periodic_fbm(u, v, 4, 4, 3, s32 ^ 347) - 0.5) * 0.12;
-                    let strata = (0.5 + 0.5 * ((v + warp) * std::f32::consts::TAU * 6.0).sin())
-                        * 0.55
-                        + periodic_fbm(u, v + warp, 4, 16, 3, s32 ^ 359) * 0.45;
-                    let grit = periodic_noise(u, v, 40, 40, s32 ^ 373);
-                    let h = (strata * 0.74 + grit * 0.26).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.78 + (1.0 - strata) * 0.18 + grit * 0.04).clamp(0.70, 0.99);
-                    let s = 0.70 + 0.30 * h;
-                    albedo_lin[idx] = [(s * 1.05).clamp(0.25, 1.0), (s * 0.97).clamp(0.22, 1.0), (s * 0.88).clamp(0.18, 1.0)];
-                }
-                ProceduralMaterialKind::RockLimestone => {
-                    // Dolomitic bedding + karst solution micro-pitting
-                    let base = periodic_fbm(u, v, 6, 10, 4, s32 ^ 401);
-                    let pits = periodic_ridged(u, v, 14, 14, 3, s32 ^ 419);
-                    let h = (base * 0.62 + pits * 0.38).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.76 + (1.0 - h) * 0.20).clamp(0.68, 0.98);
-                    let s = 0.76 + 0.24 * h;
-                    albedo_lin[idx] = [s, s * 0.99, s * 0.96];
-                }
-                ProceduralMaterialKind::RockBasalt => {
-                    // Dense dark volcanic micro-grain + crisp angular fracture planes
-                    let frac = periodic_ridged(u, v, 8, 8, 4, s32 ^ 443);
-                    let grain = periodic_noise(u, v, 36, 36, s32 ^ 457);
-                    let h = (frac * 0.78 + grain * 0.22).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.62 + (1.0 - frac) * 0.26).clamp(0.48, 0.94);
-                    let s = 0.68 + 0.32 * h;
-                    albedo_lin[idx] = [s * 0.97, s * 0.98, s * 1.03];
-                }
-                ProceduralMaterialKind::RockSlate => {
-                    // Fine parallel metamorphic cleavage striations with subtle satin sheen
-                    let cleave = periodic_ridged(u, v, 4, 20, 4, s32 ^ 479);
-                    let sheen = periodic_fbm(u, v, 8, 24, 2, s32 ^ 491);
-                    let h = (cleave * 0.72 + sheen * 0.28).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.50 + (1.0 - cleave) * 0.28).clamp(0.42, 0.88);
-                    let s = 0.72 + 0.28 * h;
-                    albedo_lin[idx] = [s * 0.96, s * 0.99, s * 1.04];
-                }
-                ProceduralMaterialKind::Moss => {
-                    // Velvety bryophyte tuft micro-cells
-                    let tuft = periodic_fbm(u, v, 18, 18, 4, s32 ^ 521);
-                    let h = tuft.clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.90 + (1.0 - h) * 0.08).clamp(0.86, 0.99);
-                    let s = 0.68 + 0.32 * h;
-                    albedo_lin[idx] = [s * 0.94, (s * 1.05).clamp(0.2, 1.0), s * 0.86];
-                }
-                ProceduralMaterialKind::WaterSurface => {
-                    // Multi-directional capillary ripples + wind wavelets (6-10x frequency across sheet)
-                    let w1 = (u * std::f32::consts::TAU * 8.0 + v * std::f32::consts::TAU * 4.0).sin();
-                    let w2 = (u * std::f32::consts::TAU * 5.0 - v * std::f32::consts::TAU * 9.0 + 1.3).sin();
-                    let n = periodic_fbm(u, v, 12, 12, 3, s32 ^ 563);
-                    let h = (0.5 + 0.16 * w1 + 0.14 * w2 + (n - 0.5) * 0.52).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.06 + n * 0.08).clamp(0.04, 0.22);
-                    albedo_lin[idx] = [1.0, 1.0, 1.0];
-                }
-                ProceduralMaterialKind::TerrainMicro => {
-                    // High-frequency alpine scree / meadow micro-relief detail
-                    let scree = periodic_ridged(u, v, 16, 16, 4, s32 ^ 601);
-                    let micro = periodic_fbm(u, v, 32, 32, 2, s32 ^ 613);
-                    let h = (scree * 0.65 + micro * 0.35).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (base_roughness - 0.06 + (1.0 - scree) * 0.14).clamp(0.62, 0.98);
-                    albedo_lin[idx] = [1.0, 1.0, 1.0];
-                }
-                ProceduralMaterialKind::DesertSand => {
-                    // Fine aeolian wind-ripple micro-waves + quartz sand glint
-                    let warp = (periodic_fbm(u, v, 6, 6, 2, s32 ^ 641) - 0.5) * 0.08;
-                    let ripple = 0.5 + 0.5 * ((u + warp) * std::f32::consts::TAU * 14.0).sin();
-                    let sparkle = periodic_noise(u, v, 48, 48, s32 ^ 653);
-                    let h = (ripple * 0.72 + sparkle * 0.28).clamp(0.0, 1.0);
-                    height[idx] = h;
-                    rough[idx] = (0.72 + (1.0 - ripple) * 0.16 - if sparkle > 0.90 { 0.22 } else { 0.0 })
-                        .clamp(0.45, 0.95);
-                    albedo_lin[idx] = [1.0, 1.0, 1.0];
-                }
+        match kind {
+            ProceduralMaterialKind::BarkPine => {
+                // Plated scaly reddish-brown pine bark with deep vertical fissures
+                let warp = (periodic_fbm(u, v, 4, 2, 3, s32) - 0.5) * 0.14;
+                let plates = periodic_ridged(u + warp, v, 8, 3, 4, s32 ^ 11);
+                let micro = periodic_fbm(u, v, 24, 12, 2, s32 ^ 29);
+                let h = (plates * 0.78 + micro * 0.22).clamp(0.0, 1.0);
+                let crevice = (1.0 - plates).powf(1.8);
+                let r = (base_roughness - 0.08 + crevice * 0.18 + micro * 0.06).clamp(0.58, 0.98);
+                let shade = 0.56 + 0.44 * h;
+                let alb = [
+                    (shade * (1.06 - crevice * 0.18)).clamp(0.18, 1.0),
+                    (shade * (0.94 - crevice * 0.22)).clamp(0.14, 1.0),
+                    (shade * (0.86 - crevice * 0.26)).clamp(0.12, 1.0),
+                ];
+                (h, r, alb)
             }
+            ProceduralMaterialKind::BarkRedwood => {
+                // Deep vertical fibrous cinnamon furrows
+                let warp = (periodic_fbm(u, v, 3, 2, 3, s32) - 0.5) * 0.10;
+                let furrow = periodic_ridged(u + warp, v, 14, 2, 4, s32 ^ 37);
+                let fiber = periodic_fbm(u, v, 36, 4, 2, s32 ^ 53);
+                let h = (furrow * 0.76 + fiber * 0.24).clamp(0.0, 1.0);
+                let r = (0.78 + (1.0 - h) * 0.20).clamp(0.72, 0.99);
+                let shade = 0.48 + 0.52 * h;
+                let alb = [
+                    (shade * 1.12).clamp(0.18, 1.0),
+                    (shade * 0.88).clamp(0.12, 1.0),
+                    (shade * 0.78).clamp(0.10, 1.0),
+                ];
+                (h, r, alb)
+            }
+            ProceduralMaterialKind::BarkBirch => {
+                // Iconic papery white birch bark with dark horizontal lenticel dashes & subtle peel
+                let grain = periodic_fbm(u, v, 4, 14, 3, s32 ^ 71);
+                let lenticel_raw =
+                    periodic_noise(u, v, 4, 32, s32 ^ 89) * periodic_noise(u + 0.25, v, 8, 24, s32 ^ 97);
+                let lenticel = ((lenticel_raw - 0.44) * 5.2).clamp(0.0, 1.0);
+                let peel = (periodic_ridged(u, v, 3, 10, 3, s32 ^ 113) - 0.65).max(0.0) * 1.6;
+                let h = (0.68 + grain * 0.18 - lenticel * 0.45 - peel * 0.18).clamp(0.0, 1.0);
+                let r = (0.58 + lenticel * 0.34 + grain * 0.12).clamp(0.45, 0.97);
+                let dark = 1.0 - lenticel * 0.78;
+                let tint = 0.86 + grain * 0.14;
+                let alb = [
+                    (tint * dark).clamp(0.12, 1.0),
+                    (tint * dark * 0.98).clamp(0.11, 1.0),
+                    (tint * dark * 0.94).clamp(0.10, 1.0),
+                ];
+                (h, r, alb)
+            }
+            ProceduralMaterialKind::BarkBeech => {
+                // Smooth silver-gray elephant-skin bark with fine horizontal growth rings & lichen
+                let ring = periodic_fbm(u, v, 4, 16, 3, s32 ^ 131);
+                let lichen = (periodic_fbm(u, v, 10, 10, 3, s32 ^ 149) - 0.58).max(0.0) * 2.2;
+                let h = (0.52 + (ring - 0.5) * 0.42 + lichen * 0.16).clamp(0.0, 1.0);
+                let r = (base_roughness - 0.06 + (1.0 - ring) * 0.14 + lichen * 0.12).clamp(0.55, 0.96);
+                let s = 0.80 + 0.20 * h;
+                let alb = [
+                    (s * (1.0 - lichen * 0.08)).clamp(0.25, 1.0),
+                    (s * (1.0 + lichen * 0.06)).clamp(0.25, 1.0),
+                    (s * (0.98 - lichen * 0.06)).clamp(0.25, 1.0),
+                ];
+                (h, r, alb)
+            }
+            ProceduralMaterialKind::BarkMaple
+            | ProceduralMaterialKind::BarkBanana
+            | ProceduralMaterialKind::BarkStem => {
+                let striation = periodic_fbm(u, v, 16, 4, 3, s32 ^ 173);
+                let fine = periodic_fbm(u, v, 24, 12, 2, s32 ^ 191);
+                let h = (striation * 0.65 + fine * 0.35).clamp(0.0, 1.0);
+                let r = (base_roughness - 0.08 + (1.0 - h) * 0.18).clamp(0.45, 0.96);
+                let s = 0.74 + 0.26 * h;
+                (h, r, [s, s, s * 0.97])
+            }
+            ProceduralMaterialKind::BarkWillow => {
+                // Interlaced diamond-braided willow fissures
+                let diag1 = periodic_ridged(u + v * 0.4, v, 10, 4, 3, s32 ^ 211);
+                let diag2 = periodic_ridged(u - v * 0.4, v, 10, 4, 3, s32 ^ 227);
+                let h = (diag1.max(diag2) * 0.82 + periodic_fbm(u, v, 20, 12, 2, s32 ^ 239) * 0.18)
+                    .clamp(0.0, 1.0);
+                let r = (0.74 + (1.0 - h) * 0.22).clamp(0.66, 0.98);
+                let s = 0.58 + 0.42 * h;
+                (h, r, [s, s * 0.97, s * 0.92])
+            }
+            ProceduralMaterialKind::RockGranite | ProceduralMaterialKind::RockFjord => {
+                // Crystalline quartz/feldspar/biotite speckles + fracture micro-facets
+                let facet = periodic_ridged(u, v, 6, 6, 4, s32 ^ 307);
+                let crystal = periodic_noise(u, v, 48, 48, s32 ^ 317);
+                let biotite = if crystal < 0.22 {
+                    0.55
+                } else if crystal > 0.84 {
+                    1.12
+                } else {
+                    0.96
+                };
+                let h = (facet * 0.72 + crystal * 0.28).clamp(0.0, 1.0);
+                let r = (base_roughness - 0.10 + (1.0 - facet) * 0.18 + if crystal > 0.84 { -0.14 } else { 0.0 })
+                    .clamp(0.42, 0.98);
+                let s = (0.72 + 0.28 * facet) * biotite;
+                (
+                    h,
+                    r,
+                    [s.clamp(0.25, 1.0), s.clamp(0.25, 1.0), (s * 1.01).clamp(0.25, 1.0)],
+                )
+            }
+            ProceduralMaterialKind::RockSandstone => {
+                // Horizontal cross-bedded sedimentary micro-laminae + quartz sand grit
+                let warp = (periodic_fbm(u, v, 4, 4, 3, s32 ^ 347) - 0.5) * 0.12;
+                let strata = (0.5 + 0.5 * ((v + warp) * std::f32::consts::TAU * 6.0).sin()) * 0.55
+                    + periodic_fbm(u, v + warp, 4, 16, 3, s32 ^ 359) * 0.45;
+                let grit = periodic_noise(u, v, 40, 40, s32 ^ 373);
+                let h = (strata * 0.74 + grit * 0.26).clamp(0.0, 1.0);
+                let r = (0.78 + (1.0 - strata) * 0.18 + grit * 0.04).clamp(0.70, 0.99);
+                let s = 0.70 + 0.30 * h;
+                (
+                    h,
+                    r,
+                    [
+                        (s * 1.05).clamp(0.25, 1.0),
+                        (s * 0.97).clamp(0.22, 1.0),
+                        (s * 0.88).clamp(0.18, 1.0),
+                    ],
+                )
+            }
+            ProceduralMaterialKind::RockLimestone => {
+                // Dolomitic bedding + karst solution micro-pitting
+                let base = periodic_fbm(u, v, 6, 10, 4, s32 ^ 401);
+                let pits = periodic_ridged(u, v, 14, 14, 3, s32 ^ 419);
+                let h = (base * 0.62 + pits * 0.38).clamp(0.0, 1.0);
+                let r = (0.76 + (1.0 - h) * 0.20).clamp(0.68, 0.98);
+                let s = 0.76 + 0.24 * h;
+                (h, r, [s, s * 0.99, s * 0.96])
+            }
+            ProceduralMaterialKind::RockBasalt => {
+                // Dense dark volcanic micro-grain + crisp angular fracture planes
+                let frac = periodic_ridged(u, v, 8, 8, 4, s32 ^ 443);
+                let grain = periodic_noise(u, v, 36, 36, s32 ^ 457);
+                let h = (frac * 0.78 + grain * 0.22).clamp(0.0, 1.0);
+                let r = (0.62 + (1.0 - frac) * 0.26).clamp(0.48, 0.94);
+                let s = 0.68 + 0.32 * h;
+                (h, r, [s * 0.97, s * 0.98, s * 1.03])
+            }
+            ProceduralMaterialKind::RockSlate => {
+                // Fine parallel metamorphic cleavage striations with subtle satin sheen
+                let cleave = periodic_ridged(u, v, 4, 20, 4, s32 ^ 479);
+                let sheen = periodic_fbm(u, v, 8, 24, 2, s32 ^ 491);
+                let h = (cleave * 0.72 + sheen * 0.28).clamp(0.0, 1.0);
+                let r = (0.50 + (1.0 - cleave) * 0.28).clamp(0.42, 0.88);
+                let s = 0.72 + 0.28 * h;
+                (h, r, [s * 0.96, s * 0.99, s * 1.04])
+            }
+            ProceduralMaterialKind::Moss => {
+                // Velvety bryophyte tuft micro-cells
+                let tuft = periodic_fbm(u, v, 18, 18, 4, s32 ^ 521);
+                let h = tuft.clamp(0.0, 1.0);
+                let r = (0.90 + (1.0 - h) * 0.08).clamp(0.86, 0.99);
+                let s = 0.68 + 0.32 * h;
+                (h, r, [s * 0.94, (s * 1.05).clamp(0.2, 1.0), s * 0.86])
+            }
+            ProceduralMaterialKind::WaterSurface => {
+                // Multi-directional capillary ripples + wind wavelets (6-10x frequency across sheet)
+                let w1 = (u * std::f32::consts::TAU * 8.0 + v * std::f32::consts::TAU * 4.0).sin();
+                let w2 = (u * std::f32::consts::TAU * 5.0 - v * std::f32::consts::TAU * 9.0 + 1.3).sin();
+                let n = periodic_fbm(u, v, 12, 12, 3, s32 ^ 563);
+                let h = (0.5 + 0.16 * w1 + 0.14 * w2 + (n - 0.5) * 0.52).clamp(0.0, 1.0);
+                let r = (0.06 + n * 0.08).clamp(0.04, 0.22);
+                (h, r, [1.0, 1.0, 1.0])
+            }
+            ProceduralMaterialKind::TerrainMicro => {
+                // High-frequency alpine scree / meadow micro-relief detail
+                let scree = periodic_ridged(u, v, 16, 16, 4, s32 ^ 601);
+                let micro = periodic_fbm(u, v, 32, 32, 2, s32 ^ 613);
+                let h = (scree * 0.65 + micro * 0.35).clamp(0.0, 1.0);
+                let r = (base_roughness - 0.06 + (1.0 - scree) * 0.14).clamp(0.62, 0.98);
+                (h, r, [1.0, 1.0, 1.0])
+            }
+            ProceduralMaterialKind::DesertSand => {
+                // Fine aeolian wind-ripple micro-waves + quartz sand glint
+                let warp = (periodic_fbm(u, v, 6, 6, 2, s32 ^ 641) - 0.5) * 0.08;
+                let ripple = 0.5 + 0.5 * ((u + warp) * std::f32::consts::TAU * 14.0).sin();
+                let sparkle = periodic_noise(u, v, 48, 48, s32 ^ 653);
+                let h = (ripple * 0.72 + sparkle * 0.28).clamp(0.0, 1.0);
+                let r = (0.72 + (1.0 - ripple) * 0.16 - if sparkle > 0.90 { 0.22 } else { 0.0 })
+                    .clamp(0.45, 0.95);
+                (h, r, [1.0, 1.0, 1.0])
+            }
+        }
+    };
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let threads = std::thread::available_parallelism()
+            .map(|p| p.get())
+            .unwrap_or(4)
+            .clamp(1, 8);
+        let rows_per_chunk = res.div_ceil(threads).max(1);
+        let chunk_len = rows_per_chunk * res;
+        std::thread::scope(|scope| {
+            let eval_ref = &eval_texel;
+            for (chunk_idx, ((h_ch, r_ch), a_ch)) in height
+                .chunks_mut(chunk_len)
+                .zip(rough.chunks_mut(chunk_len))
+                .zip(albedo_lin.chunks_mut(chunk_len))
+                .enumerate()
+            {
+                let y0 = chunk_idx * rows_per_chunk;
+                scope.spawn(move || {
+                    for (dy, ((hr, rr), ar)) in h_ch
+                        .chunks_exact_mut(res)
+                        .zip(r_ch.chunks_exact_mut(res))
+                        .zip(a_ch.chunks_exact_mut(res))
+                        .enumerate()
+                    {
+                        let py = y0 + dy;
+                        for px in 0..res {
+                            let (hv, rv, av) = eval_ref(px, py);
+                            hr[px] = hv;
+                            rr[px] = rv;
+                            ar[px] = av;
+                        }
+                    }
+                });
+            }
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    for py in 0..res {
+        for px in 0..res {
+            let idx = py * res + px;
+            let (hv, rv, av) = eval_texel(px, py);
+            height[idx] = hv;
+            rough[idx] = rv;
+            albedo_lin[idx] = av;
         }
     }
 
