@@ -1153,10 +1153,10 @@ fn eval_biome_surface_rgb_rough(
             } else {
                 let sh_t = ((d - hw) / sw.max(0.1)).clamp(0.0, 1.0);
                 let curb = (1.0 - smoothstep(0.0, 0.34, d - hw)) * road_fade;
-                let gravel_set = pbr.get(PbrMaterialSlot::AlpineGranite);
+                let gravel_set = pbr.get(PbrMaterialSlot::BasaltCliff);
                 let mut s = gravel_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
                 let target_sh = lerp3(
-                    [0.64, 0.59, 0.49],
+                    [0.66, 0.62, 0.54],
                     profile.ground_clearing_rgb,
                     smoothstep(0.55, 1.0, sh_t) * 0.52,
                 );
@@ -1164,7 +1164,7 @@ fn eval_biome_surface_rgb_rough(
                     s.albedo_lin,
                     gravel_set.mean_albedo_lin(),
                     albedo_to_linear(target_sh),
-                    0.58,
+                    0.78,
                 );
                 let mut col = s.albedo_srgb();
                 // Crisp weathered stone/concrete curb edge & dark drainage seam right beside asphalt
@@ -1346,11 +1346,11 @@ fn eval_biome_surface_rgb_rough(
     }
 
     let (base_ground_slot, rock_slot, ground_tint_s, rock_tint_s) = biome_pbr_slots(profile.biome);
-    // Open grassy clearings inside coniferous / tropical forest biomes switch smoothly to MeadowGrass
-    let ground_slot = if base_ground_slot == PbrMaterialSlot::ForestFloor && clearing_t > 0.52 {
-        PbrMaterialSlot::MeadowGrass
+    // Smooth clearing blend weight between ForestFloor understory and MeadowGrass open clearings
+    let meadow_blend = if base_ground_slot == PbrMaterialSlot::ForestFloor {
+        smoothstep(0.36, 0.68, clearing_t)
     } else {
-        base_ground_slot
+        0.0
     };
 
     // Sample only active layers so flat meadows and sheer cliff walls stay fast
@@ -1359,14 +1359,26 @@ fn eval_biome_surface_rgb_rough(
             .sample_triplanar(wx, wy, wz, wn, footprint_m)
     } else {
         let ground_s = if rock_t < 0.995 {
-            let g_set = pbr.get(ground_slot);
-            let mut g = g_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
-            g.albedo_lin = tint_pbr_albedo(
-                g.albedo_lin,
-                g_set.mean_albedo_lin(),
-                albedo_to_linear(col),
-                ground_tint_s,
-            );
+            let target_lin = albedo_to_linear(col);
+            let g = if meadow_blend >= 0.99 {
+                let m_set = pbr.get(PbrMaterialSlot::MeadowGrass);
+                let mut m = m_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                m.albedo_lin = tint_pbr_albedo(m.albedo_lin, m_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                m
+            } else if meadow_blend <= 0.01 {
+                let g_set = pbr.get(base_ground_slot);
+                let mut f = g_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                f.albedo_lin = tint_pbr_albedo(f.albedo_lin, g_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                f
+            } else {
+                let g_set = pbr.get(base_ground_slot);
+                let mut f = g_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                f.albedo_lin = tint_pbr_albedo(f.albedo_lin, g_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                let m_set = pbr.get(PbrMaterialSlot::MeadowGrass);
+                let mut m = m_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                m.albedo_lin = tint_pbr_albedo(m.albedo_lin, m_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                height_lerp_pbr(f, m, meadow_blend, 0.18)
+            };
             Some(g)
         } else {
             None

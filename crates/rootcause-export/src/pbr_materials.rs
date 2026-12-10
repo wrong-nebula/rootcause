@@ -85,10 +85,17 @@ impl PbrMaterialSlot {
             Self::MeadowGrass => 1.00,
             Self::ForestFloor => 1.15,
             Self::AlpineGranite => 1.45,
-            Self::DesertSand => 0.85,
+            Self::DesertSand => 0.42,
             Self::SnowPack => 0.65,
             Self::AsphaltRoad => 0.70,
         }
+    }
+
+    /// Whether random 90° hex-tile rotations should be avoided because the scanned material has
+    /// strong directional anisotropy (wind-aligned sand ripples or horizontal rock strata).
+    #[must_use]
+    const fn preserve_orientation(self) -> bool {
+        matches!(self, Self::DesertSand | Self::AlpineGranite)
     }
 }
 
@@ -568,8 +575,13 @@ impl PbrMaterialSet {
             let h = hash_cell_u32(cell.0, cell.1);
             let ox = ((h & 0xFFFF) as f32) / 65535.0;
             let oy = (((h >> 16) & 0xFFFF) as f32) / 65535.0;
-            // Random 90° quadrant rotation avoids anisotropic resampling blur while breaking axes
-            let rot = (h >> 28) & 3;
+            // Random 90° quadrant rotation breaks isotropic tile axes; directional/stratified slots
+            // (sand ripples, cliff strata) restrict to 0°/180° to avoid cross-hatched artefacts.
+            let rot = if self.slot.preserve_orientation() {
+                ((h >> 28) & 1) * 2
+            } else {
+                (h >> 28) & 3
+            };
             let (ru, rv) = match rot {
                 1 => (-uv.y, uv.x),
                 2 => (-uv.x, -uv.y),
