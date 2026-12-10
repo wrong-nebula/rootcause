@@ -8,6 +8,9 @@
 //! Parallelized across scanlines via `std::thread::scope` on native targets while remaining
 //! 100% bit-exact deterministic with single-threaded `wasm32`.
 
+use crate::{
+    height_lerp_pbr, tint_pbr_albedo, PbrMaterialLibrary, PbrMaterialSlot, PbrSample,
+};
 use glam::Vec3;
 use rootcause_core::{fbm3, TextureImage};
 use rootcause_terrain::{AlpinePreset, GeneratedAlpineMassif};
@@ -82,16 +85,18 @@ fn ridged_detail(p: Vec3, octaves: u32, seed: u64) -> f32 {
 }
 
 /// Evaluate one texel `(px, py)` of the multi-layer photoreal alpine PBR map set.
+#[allow(clippy::too_many_arguments)]
 #[inline]
 fn eval_alpine_texel(
     massif: &GeneratedAlpineMassif,
     svf: Option<&[f32]>,
+    pbr_lib: &PbrMaterialLibrary,
     tex_res: usize,
     px: usize,
     py: usize,
     min_z: f32,
     relief: f32,
-) -> ([u8; 4], [u8; 4], [u8; 4], [u8; 4], f32) {
+) -> ([u8; 4], [f32; 2], [u8; 4], [u8; 4], f32) {
     let hf = &massif.heightfield;
     let w = hf.width;
     let h = hf.height;
@@ -229,20 +234,66 @@ fn eval_alpine_texel(
     let snow_shade = [0.64, 0.74, 0.86]; // crisp cool alpine blue-white in shaded cirques
     let col_snow = lerp3(snow_shade, snow_sun, smoothstep(0.30, 0.82, ao_svf + n_fine * 0.06));
 
-    // Composite final linear albedo
-    let base_ground = lerp3(col_grass, col_talus, w_talus);
-    let rock_ground = lerp3(base_ground, col_rock, w_rock);
-    let mut final_rgb = lerp3(rock_ground, col_snow, w_snow);
+    // Composite final linear albedo, micro-AO, roughness & normals from real scanned PBR materials
+    let macro_n = Vec3::new(-gx, -gy, 1.0).normalize();
+    let footprint_m = (ws_x / tex_res as f32).max(0.08);
+    let grass_slot = match massif.preset {
+        AlpinePreset::VolcanicRidge => PbrMaterialSlot::CoastalDryGrass,
+        _ => PbrMaterialSlot::MeadowGrass,
+    };
+    let rock_slot = match massif.preset {
+        AlpinePreset::VolcanicRidge => PbrMaterialSlot::BasaltCliff,
+        _ => PbrMaterialSlot::AlpineGranite,
+    };
+
+    let sample_tinted = |slot: PbrMaterialSlot, target_rgb: [f32; 3], strength: f32| -> PbrSample {
+        let set = pbr_lib.get(slot);
+        let mut s = set.sample_triplanar(wx, wy, z, macro_n, footprint_m);
+        s.albedo_lin = tint_pbr_albedo(
+            s.albedo_lin,
+            set.mean_albedo_lin(),
+            Vec3::from_array(target_rgb),
+            strength,
+        );
+        s
+    };
+
+    let mut blended = if w_snow >= 0.995 {
+        sample_tinted(PbrMaterialSlot::SnowPack, col_snow, 0.30)
+    } else {
+        let mut base = if w_rock < 0.995 {
+            let g_s = sample_tinted(grass_slot, col_grass, 0.68);
+            if w_talus > 0.01 {
+                let t_s = sample_tinted(PbrMaterialSlot::AlpineGranite, col_talus, 0.65);
+                height_lerp_pbr(g_s, t_s, w_talus, 0.22)
+            } else {
+                g_s
+            }
+        } else {
+            sample_tinted(rock_slot, col_rock, 0.52)
+        };
+        if w_rock > 0.01 && w_rock < 0.995 {
+            let r_s = sample_tinted(rock_slot, col_rock, 0.52);
+            base = height_lerp_pbr(base, r_s, w_rock, 0.20);
+        }
+        if w_snow > 0.01 {
+            let s_s = sample_tinted(PbrMaterialSlot::SnowPack, col_snow, 0.30);
+            base = height_lerp_pbr(base, s_s, w_snow, 0.16);
+        }
+        base
+    };
+
+    let mut final_rgb = blended.albedo_lin.to_array();
 
     // Cavity AO darkening (keeps crags, gullies & outcrops punchy and three-dimensional)
     let gully_ao = 1.0 - (wear * 0.06).min(0.28);
     let micro_ao = (0.68 + 0.32 * rock_crag) * (1.0 - w_snow * 0.75) + w_snow * 0.75;
-    let total_ao = (ao_svf * 0.68 + 0.32) * gully_ao * micro_ao;
+    let total_ao = (ao_svf * 0.68 + 0.32) * gully_ao * micro_ao * (0.35 + 0.65 * blended.ao);
     for c in &mut final_rgb {
         *c = (*c * total_ao).clamp(0.008, 0.98);
     }
 
-    // Physical roughness contrast
+    // Physical roughness contrast combining geomorph masks + scanned roughness maps
     let r_grass = 0.88 + n_fine * 0.08;
     let r_talus = 0.86 + n_fine * 0.08;
     let r_rock = (0.72 + (1.0 - rock_crag) * 0.18 - strata_band * 0.06).clamp(0.55, 0.95);
@@ -250,15 +301,22 @@ fn eval_alpine_texel(
     let mut rough = r_grass * (1.0 - w_talus) + r_talus * w_talus;
     rough = rough * (1.0 - w_rock) + r_rock * w_rock;
     rough = rough * (1.0 - w_snow) + r_snow * w_snow;
+    rough = (rough * 0.38 + blended.roughness * 0.62).clamp(0.08, 0.98);
     // Wet glacial meltwater gullies get glossy sheen
     if wear > 1.2 && w_snow < 0.3 {
         rough = (rough * 0.55).max(0.22);
     }
 
-    // Synthetic micro-height for crisp tangent-space normal perturbation
-    let micro_h = (rock_crag * 0.65 + strata_band * 0.25 + n_fine * 0.10) * (0.28 + 0.95 * w_rock)
+    // Combined macro + scanned micro-height for crisp tangent-space normal perturbation
+    let proc_h = (rock_crag * 0.65 + strata_band * 0.25 + n_fine * 0.10) * (0.28 + 0.95 * w_rock)
         + n_fine * 0.18 * w_grass * (1.0 - w_snow)
         + n_mid * 0.08 * w_snow;
+    let micro_h = proc_h * 0.55 + blended.height * 0.45;
+    blended.normal_world = blended.normal_world.normalize_or(macro_n);
+    let detail_nxy = [
+        (blended.normal_world.x - macro_n.x).clamp(-0.65, 0.65),
+        (blended.normal_world.y - macro_n.y).clamp(-0.65, 0.65),
+    ];
 
     let alb_px = [
         linear_to_srgb_u8(final_rgb[0]),
@@ -279,7 +337,7 @@ fn eval_alpine_texel(
         (w_snow.clamp(0.0, 1.0) * 255.0 + 0.5) as u8,
     ];
 
-    (alb_px, [128, 128, 255, 255], mr_px, splat_px, micro_h)
+    (alb_px, detail_nxy, mr_px, splat_px, micro_h)
 }
 
 /// Bake synchronized `tex_res x tex_res` (`512`, `1024`, or `2048`) photoreal terrain PBR maps.
@@ -293,6 +351,8 @@ pub fn bake_alpine_terrain_pbr(
     let stats = massif.heightfield.stats();
     let min_z = stats.min_z_m;
     let relief = stats.relief_m.max(1.0);
+    let pbr_lib = PbrMaterialLibrary::default_shared();
+    let pbr_ref = pbr_lib.as_ref();
 
     let px_count = res * res;
     let mut albedo = vec![255u8; px_count * 4];
@@ -300,6 +360,7 @@ pub fn bake_alpine_terrain_pbr(
     let mut mr = vec![255u8; px_count * 4];
     let mut splat = vec![255u8; px_count * 4];
     let mut micro_h = vec![0.0f32; px_count];
+    let mut detail_nxy = vec![[0.0f32; 2]; px_count];
 
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -315,17 +376,19 @@ pub fn bake_alpine_terrain_pbr(
             let mut mr_chunks = mr.chunks_mut(rows_per_chunk * res * 4);
             let mut spl_chunks = splat.chunks_mut(rows_per_chunk * res * 4);
             let mut mh_chunks = micro_h.chunks_mut(rows_per_chunk * res);
+            let mut dn_chunks = detail_nxy.chunks_mut(rows_per_chunk * res);
 
             for t in 0..threads {
                 let y0 = t * rows_per_chunk;
                 if y0 >= res {
                     break;
                 }
-                let (Some(ac), Some(mc), Some(sc), Some(hc)) = (
+                let (Some(ac), Some(mc), Some(sc), Some(hc), Some(dc)) = (
                     alb_chunks.next(),
                     mr_chunks.next(),
                     spl_chunks.next(),
                     mh_chunks.next(),
+                    dn_chunks.next(),
                 ) else {
                     break;
                 };
@@ -334,13 +397,15 @@ pub fn bake_alpine_terrain_pbr(
                     for py in y0..y1 {
                         let local_row = py - y0;
                         for px in 0..res {
-                            let (a, _n, m, sp, mh) =
-                                eval_alpine_texel(massif, svf, res, px, py, min_z, relief);
-                            let o = (local_row * res + px) * 4;
+                            let (a, dn, m, sp, mh) =
+                                eval_alpine_texel(massif, svf, pbr_ref, res, px, py, min_z, relief);
+                            let idx = local_row * res + px;
+                            let o = idx * 4;
                             ac[o..o + 4].copy_from_slice(&a);
                             mc[o..o + 4].copy_from_slice(&m);
                             sc[o..o + 4].copy_from_slice(&sp);
-                            hc[local_row * res + px] = mh;
+                            hc[idx] = mh;
+                            dc[idx] = dn;
                         }
                     }
                 });
@@ -352,33 +417,36 @@ pub fn bake_alpine_terrain_pbr(
     {
         for py in 0..res {
             for px in 0..res {
-                let (a, _n, m, sp, mh) =
-                    eval_alpine_texel(massif, svf, res, px, py, min_z, relief);
+                let (a, dn, m, sp, mh) =
+                    eval_alpine_texel(massif, svf, pbr_ref, res, px, py, min_z, relief);
                 let idx = py * res + px;
                 let o = idx * 4;
                 albedo[o..o + 4].copy_from_slice(&a);
                 mr[o..o + 4].copy_from_slice(&m);
                 splat[o..o + 4].copy_from_slice(&sp);
                 micro_h[idx] = mh;
+                detail_nxy[idx] = dn;
             }
         }
     }
 
-    // Build crisp tangent-space detail normal map via central differences over `micro_h`
-    let bump = 3.6f32 * (res as f32 / 1024.0).clamp(0.65, 1.5);
+    // Build crisp tangent-space detail normal map combining macro height central differences + scanned PBR normals
+    let bump = 3.2f32 * (res as f32 / 1024.0).clamp(0.65, 1.5);
     for py in 0..res {
         let ym = py.saturating_sub(1);
         let yp = (py + 1).min(res - 1);
         for px in 0..res {
             let xm = px.saturating_sub(1);
             let xp = (px + 1).min(res - 1);
+            let idx = py * res + px;
             let dx = (micro_h[py * res + xp] - micro_h[py * res + xm]) * bump;
             let dy = (micro_h[yp * res + px] - micro_h[ym * res + px]) * bump;
-            let nx = -dx;
-            let ny = -dy;
+            let dn = detail_nxy[idx];
+            let nx = -dx + dn[0] * 0.65;
+            let ny = -dy + dn[1] * 0.65;
             let nz = 1.0f32;
             let inv = 1.0 / (nx * nx + ny * ny + nz * nz).sqrt();
-            let o = (py * res + px) * 4;
+            let o = idx * 4;
             normal[o] = ((nx * inv * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             normal[o + 1] = ((ny * inv * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
             normal[o + 2] = ((nz * inv * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;

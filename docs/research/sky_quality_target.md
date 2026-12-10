@@ -230,5 +230,23 @@ is within about 15, still slightly less saturated at the top and warmer at the h
   `sky_ambient` R² = 0.967 / MAE = 0.020, `ground_bounce` MAE = 0.031 (exact 512 MACs, zero-dep
   CPU/WASM/WGSL parity).
 
-What the reference still has that we do not: real textured PBR materials (the renderer's surface
-colours are still procedural rather than scanned/photogrammetry textures).
+- **Textured CC0 photogrammetry PBR materials** — added a pure-Rust, zero-dependency PNG decoder
+  (`crates/rootcause-export/src/png.rs::decode_png`, full RFC 1950/1951 zlib+DEFLATE + PNG filters
+  0..4 for Gray/GrayA/RGB/RGBA/Indexed 8- and 16-bit PNGs) and mipmapped PBR material library
+  (`crates/rootcause-export/src/pbr_materials.rs::PbrMaterialLibrary`) supporting 8 canonical
+  terrain slots (`coastal_dry_grass`, `basalt_cliff`, `meadow_grass`, `forest_floor`,
+  `alpine_granite`, `desert_sand`, `snow_pack`, `asphalt_road`).
+  - Real CC0 Poly Haven photogrammetry packs live in `assets/pbr/<slot>/` (`albedo.png`,
+    `nor_gl.png`, `arm.png`, `disp.png`, fetched via `scripts/fetch_cc0_pbr.py` — 2.89 MB total at
+    `256²`, with optional `--res 1024` local upgrade or `pbr_dir="..."` DSL override) and load
+    automatically on native targets; `wasm32` and missing slots fall back seamlessly to
+    deterministic `256²` built-in PBR sets so WASM binaries stay `< 1 MB`.
+  - Sampling combines linear-light mip pyramids with Toksvig normal-variance roughness widening,
+    logarithmic `4×` multi-octave Deliot–Heitz (2019) stochastic hex-tiling (keeping crisp detail
+    from 1 m close-ups to 1 km aerial views without mip-blur mush or grid repetition), 3-axis
+    Whiteout triplanar projection on steep sea cliffs (zero UV stretching), contrast-preserving
+    chromatic transfer (`tint_pbr_albedo`), and height-lerp multi-layer blending (`height_lerp_pbr`)
+    for rock ledges poking through turf and snow collecting in crevices.
+  - Integrated across the infinite terrain raymarcher (`biome_world.rs`), the multi-threaded
+    `.glb` biome PBR baker (`bake_biome_terrain_pbr`), the alpine massif PBR baker
+    (`terrain_pbr.rs`), and `inspect(..., "terrain")` telemetry (`pbr_materials`).

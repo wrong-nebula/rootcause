@@ -614,6 +614,12 @@ impl RootcauseSession {
                     .as_ref()
                     .ok_or_else(|| format!("asset `{target_name}` is not a terrain asset"))?;
                 let (_, min_z, max_z, ue5_z_scale) = ter.heightfield.encode_r16();
+                let pbr_lib = rec
+                    .atmo
+                    .as_ref()
+                    .and_then(|a| a.biome_world.as_deref())
+                    .map(|bw| bw.pbr_materials.clone())
+                    .or_else(|| ter.pbr.as_ref().map(|_| crate::PbrMaterialLibrary::default_shared()));
                 Ok(json!({
                     "name": rec.name,
                     "grid": [ter.heightfield.width, ter.heightfield.height],
@@ -640,7 +646,13 @@ impl RootcauseSession {
                         "max_talus_m": m.max_talus_m,
                         "mean_delta_m": m.mean_delta_m
                     })),
-                    "pbr_texture_res": ter.pbr.as_ref().map(|p| p.albedo.width)
+                    "pbr_texture_res": ter.pbr.as_ref().map(|p| p.albedo.width),
+                    "pbr_materials": pbr_lib.as_ref().map(|lib| json!({
+                        "source_dir": lib.source_dir(),
+                        "scanned_slots": lib.scanned_slot_count(),
+                        "total_slots": crate::PbrMaterialSlot::ALL.len(),
+                        "slots": lib.slot_infos()
+                    }))
                 }))
             }
             "geology" => {
@@ -3129,6 +3141,9 @@ fn evaluate_biome_world_pipeline(
     }
     if let Some(r) = head.kw("road").and_then(|v| v.as_bool()) {
         params.road_override = Some(r);
+    }
+    if let Some(pbr_dir) = head.kw("pbr_dir").and_then(|v| v.as_str()) {
+        params.pbr_dir = Some(pbr_dir.to_string());
     }
     if let Some(w) = head.kw("wind_mps").and_then(|v| v.as_f32()) {
         params.wind_mps_override = Some(w);

@@ -9,6 +9,7 @@ pub mod instancing;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod jolteon;
 pub mod lookdev;
+pub mod pbr_materials;
 pub mod pivot_painter;
 pub mod png;
 pub mod render;
@@ -39,11 +40,15 @@ pub use jolteon::{
     render_jolt_scene_with_jolteon, JolteonRenderOptions, JolteonRenderReport,
 };
 pub use lookdev::{render_lookdev_6frame_sheet, LookdevAuditReport, LookdevFrameMetric};
+pub use pbr_materials::{
+    height_lerp_pbr, tint_pbr_albedo, PbrMaterialLibrary, PbrMaterialOrigin, PbrMaterialSet,
+    PbrMaterialSlot, PbrSample, PbrSlotInfo,
+};
 pub use pivot_painter::{
     assign_pivot_painter_uv2, bake_pivot_painter_2, PivotPainter2Bundle, PivotPainter2Metadata,
     Pp2BoneEntry,
 };
-pub use png::{encode_rgb_png, encode_rgba_png};
+pub use png::{decode_png, encode_rgb_png, encode_rgba_png};
 pub use render::{render_quad_studio_png, render_single_view_rgba, render_wind_contact_sheet_png};
 pub use shaders::{
     impostor_shader_for_target, sky_shader_for_target, GODOT4_SKY_GDSHADER, THREEJS_SKY_GLSL,

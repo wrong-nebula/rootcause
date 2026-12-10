@@ -1,0 +1,13 @@
+Rootcause CC0 Photogrammetry PBR Texture Pack
+License: CC0 1.0 Universal (Public Domain) — https://polyhaven.com/license
+Resolution: 256x256 PNG (albedo, nor_gl, arm [R=AO,G=Rough,B=Metal], disp)
+
+Slots:
+  - coastal_dry_grass  <- https://polyhaven.com/a/withered_grass
+  - basalt_cliff       <- https://polyhaven.com/a/seaside_rock
+  - meadow_grass       <- https://polyhaven.com/a/leafy_grass
+  - forest_floor       <- https://polyhaven.com/a/forest_floor
+  - alpine_granite     <- https://polyhaven.com/a/cliff_side
+  - desert_sand        <- https://polyhaven.com/a/aerial_sand
+  - snow_pack          <- https://polyhaven.com/a/snow_02
+  - asphalt_road       <- https://polyhaven.com/a/asphalt_04

@@ -5,9 +5,13 @@
 //!
 //! Pure Rust, zero external C/C++ dependencies, bit-exact deterministic across native & `wasm32`.
 
-use crate::{encode_rcsi_instances, encode_rgba_png, PrebakedTerrainPbr};
+use crate::{
+    encode_rcsi_instances, encode_rgba_png, height_lerp_pbr, tint_pbr_albedo, PbrMaterialLibrary,
+    PbrMaterialSlot, PbrSample, PrebakedTerrainPbr,
+};
 use glam::{Vec2, Vec3};
 use std::f32::consts::PI;
+use std::sync::Arc;
 use rootcause_atmo::{
     aces_filmic, albedo_to_linear, apply_hdr_bloom, decode_display, film_grain_delta,
     sky_edge_pixels, AerialPerspective, BloomParams, SkyState, SurfaceLighting, WeatherPreset,
@@ -440,6 +444,7 @@ pub struct GeneratedBiomeWorld {
     pub instances: Vec<EcoInstance>,
     pub eco_summary: EcosystemSummary,
     pub pbr: PrebakedTerrainPbr,
+    pub pbr_materials: Arc<PbrMaterialLibrary>,
     pub mesh: FloraMesh,
     pub rcsi_bytes: Vec<u8>,
     pub rcsi_species: Vec<String>,
@@ -472,6 +477,8 @@ pub struct BiomeWorldParams {
     pub tex_res: u32,
     pub density: f32,
     pub road_override: Option<bool>,
+    /// Optional override directory for scanned CC0 PBR material packs (`<dir>/<slot>/*.png`).
+    pub pbr_dir: Option<String>,
     pub seed: u64,
 }
 
@@ -494,6 +501,7 @@ impl Default for BiomeWorldParams {
             tex_res: 512,
             density: 1.0,
             road_override: None,
+            pbr_dir: None,
             seed: 42,
         }
     }
@@ -1014,6 +1022,61 @@ fn eval_aerial_canopy_relief(
 // Coherent Biome Ground, Road & `directed-desert` Sand Material Evaluator
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Evaluated textured PBR biome ground/cliff/road/snow surface sample.
+#[derive(Debug, Clone, Copy)]
+struct BiomeSurfaceSample {
+    albedo_srgb: [f32; 3],
+    normal_world: Vec3,
+    roughness: f32,
+    micro_ao: f32,
+    snow_amt: f32,
+    glint_mask: f32,
+    brink_plume: f32,
+}
+
+/// Map each WWF biome to its primary ground and cliff PBR slots plus chromatic transfer strengths.
+#[inline]
+const fn biome_pbr_slots(biome: WwfBiome) -> (PbrMaterialSlot, PbrMaterialSlot, f32, f32) {
+    match biome {
+        WwfBiome::CoastalHeadland => (
+            PbrMaterialSlot::CoastalDryGrass,
+            PbrMaterialSlot::AlpineGranite,
+            0.55,
+            0.86,
+        ),
+        WwfBiome::TemperateGrassland | WwfBiome::MontaneGrassland | WwfBiome::FloodedGrassland => (
+            PbrMaterialSlot::MeadowGrass,
+            PbrMaterialSlot::AlpineGranite,
+            0.50,
+            0.38,
+        ),
+        WwfBiome::Savanna | WwfBiome::Mediterranean | WwfBiome::Tundra => (
+            PbrMaterialSlot::CoastalDryGrass,
+            PbrMaterialSlot::AlpineGranite,
+            0.55,
+            0.40,
+        ),
+        WwfBiome::Desert => (
+            PbrMaterialSlot::DesertSand,
+            PbrMaterialSlot::AlpineGranite,
+            0.68,
+            0.42,
+        ),
+        WwfBiome::TemperateBroadleaf
+        | WwfBiome::TemperateConifer
+        | WwfBiome::BorealTaiga
+        | WwfBiome::TropicalMoist
+        | WwfBiome::TropicalDry
+        | WwfBiome::TropicalConifer
+        | WwfBiome::Mangroves => (
+            PbrMaterialSlot::ForestFloor,
+            PbrMaterialSlot::AlpineGranite,
+            0.52,
+            0.38,
+        ),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn eval_biome_surface_rgb_rough(
@@ -1021,37 +1084,42 @@ fn eval_biome_surface_rgb_rough(
     desert_erg: Option<&DirectedDesertErg>,
     highway: &BiomeHighway,
     weather: &WorldWeather,
+    pbr: &PbrMaterialLibrary,
     wx: f32,
     wy: f32,
     wz: f32,
+    world_normal: Vec3,
     dist_m: f32,
+    footprint_m: f32,
     slope_rad: f32,
     water_z: Option<f32>,
     height_norm: f32,
     seed: u64,
-) -> ([f32; 3], f32, f32, [f32; 2], f32, f32) {
-    // Returns: (albedo_rgb, roughness, snow_amt, micro_normal_xy, glint_mask, brink_plume)
-    // 1. Paved 2-lane asphalt highway + crisp white/yellow lane markings + zero-bleed sandy shoulder
+) -> BiomeSurfaceSample {
+    let wn = world_normal.normalize_or(Vec3::Z);
+
+    // 1. Paved 2-lane asphalt highway + crisp white/yellow lane markings + zero-bleed gravel shoulder
     if highway.enabled {
         let d = highway.lateral_dist_m(wx, wy);
         let hw = highway.half_width_m;
         let sw = highway.shoulder_width_m;
         if d <= hw + sw {
             let road_fade = 1.0 - smoothstep(12.0, 85.0, dist_m);
-            let grain = fbm2(wx * 0.72, wy * 0.72, 2, seed ^ 0xA5FA) - 0.5;
-            let agg = (fbm2(wx * 6.4, wy * 6.4, 2, seed ^ 0xA5FB) - 0.5) * road_fade;
-            let grit = (fbm2(wx * 21.0, wy * 21.0, 2, seed ^ 0xA5FC) - 0.5) * road_fade;
             if d <= hw {
-                // Sunlit weathered aggregate asphalt (matches Reference Image 7 AFTER — never glossy dark plastic!)
-                let mut col = [
-                    0.46 + grain * 0.06 + agg * 0.08 + grit * 0.07,
-                    0.46 + grain * 0.06 + agg * 0.08 + grit * 0.07,
-                    0.47 + grain * 0.06 + agg * 0.08 + grit * 0.07,
-                ];
+                let asphalt_set = pbr.get(PbrMaterialSlot::AsphaltRoad);
+                let mut s = asphalt_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                // Keep sunlit weathered aggregate tone readable (never glossy dark plastic)
+                s.albedo_lin = tint_pbr_albedo(
+                    s.albedo_lin,
+                    asphalt_set.mean_albedo_lin(),
+                    albedo_to_linear([0.46, 0.46, 0.47]),
+                    0.32,
+                );
+                let mut col = s.albedo_srgb();
                 let lane_d = (d - hw * 0.48).abs();
                 let wear = (1.0 - smoothstep(0.15, 0.95, lane_d)) * 0.055;
-                for c in 0..3 {
-                    col[c] -= wear;
+                for c in &mut col {
+                    *c = (*c - wear).clamp(0.02, 0.98);
                 }
                 // Anti-aliased solid white edge stripes
                 let edge_w = (0.16 + dist_m * 0.0018).min(0.45);
@@ -1070,36 +1138,55 @@ fn eval_biome_surface_rgb_rough(
                     col = lerp3(col, line_c, c_t);
                 }
                 let wet_dark = 1.0 - weather.wetness * 0.36;
-                for c in 0..3 {
-                    col[c] *= wet_dark;
+                for c in &mut col {
+                    *c *= wet_dark;
                 }
-                return (col, lerp(0.84, 0.22, weather.wetness), 0.0, [agg * 0.12, grit * 0.10], 0.0, 0.0);
+                return BiomeSurfaceSample {
+                    albedo_srgb: col,
+                    normal_world: s.normal_world,
+                    roughness: lerp(s.roughness.clamp(0.60, 0.94), 0.20, weather.wetness),
+                    micro_ao: s.ao,
+                    snow_amt: 0.0,
+                    glint_mask: 0.0,
+                    brink_plume: 0.0,
+                };
             } else {
                 let sh_t = ((d - hw) / sw.max(0.1)).clamp(0.0, 1.0);
                 let curb = (1.0 - smoothstep(0.0, 0.34, d - hw)) * road_fade;
-                let peb = (hash21((wx * 9.0).floor(), (wy * 9.0).floor(), seed ^ 0xA5FD) - 0.5) * 0.14 * road_fade;
-                let gravel = [
-                    (0.64 + grain * 0.09 + agg * 0.12 + peb).clamp(0.05, 0.96),
-                    (0.59 + grain * 0.08 + agg * 0.11 + peb * 0.9).clamp(0.05, 0.96),
-                    (0.49 + grain * 0.07 + agg * 0.09 + peb * 0.8).clamp(0.05, 0.96),
-                ];
-                let mut col = lerp3(
-                    gravel,
+                let gravel_set = pbr.get(PbrMaterialSlot::AlpineGranite);
+                let mut s = gravel_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                let target_sh = lerp3(
+                    [0.64, 0.59, 0.49],
                     profile.ground_clearing_rgb,
                     smoothstep(0.55, 1.0, sh_t) * 0.52,
                 );
-                // Crisp weathered stone/concrete curb edge & dark drainage seam right beside asphalt!
+                s.albedo_lin = tint_pbr_albedo(
+                    s.albedo_lin,
+                    gravel_set.mean_albedo_lin(),
+                    albedo_to_linear(target_sh),
+                    0.58,
+                );
+                let mut col = s.albedo_srgb();
+                // Crisp weathered stone/concrete curb edge & dark drainage seam right beside asphalt
                 col = lerp3(col, [0.76, 0.74, 0.70], curb * 0.42);
                 let seam = (1.0 - smoothstep(0.02, 0.12, (d - hw - 0.06).abs())) * road_fade;
-                for c in 0..3 {
-                    col[c] *= 1.0 - seam * 0.24;
+                for c in &mut col {
+                    *c *= 1.0 - seam * 0.24;
                 }
-                return (col, 0.90, 0.0, [agg * 0.24 + curb * 0.18, grit * 0.22], 0.0, 0.0);
+                return BiomeSurfaceSample {
+                    albedo_srgb: col,
+                    normal_world: s.normal_world,
+                    roughness: s.roughness.clamp(0.75, 0.96),
+                    micro_ao: s.ao,
+                    snow_amt: 0.0,
+                    glint_mask: 0.0,
+                    brink_plume: 0.0,
+                };
             }
         }
     }
 
-    // 2. `directed-desert` Dedicated Physical Sand + Clay Pan + Glints + Brink Plume Shader!
+    // 2. `directed-desert` Dedicated Physical Sand + Clay Pan + Glints + Brink Plume + Scanned Sand PBR
     if profile.biome == WwfBiome::Desert {
         let (_, sand_depth, slip_face, ripple_mask, brink_plume) = desert_erg
             .map(|erg| erg.sample_surface(wx, wy))
@@ -1110,7 +1197,7 @@ fn eval_biome_surface_rgb_rough(
             DesertSubBiome::OasisErg => sand_depth.max(0.55),
             _ => (sand_depth * 0.14).clamp(0.0, 0.55), // exposes cracked clay/alkali/red-rock pan!
         };
-        let (mut col, nxy, glint, _bare) = eval_directed_desert_sand_optics(
+        let (mut macro_col, nxy, glint, _bare) = eval_directed_desert_sand_optics(
             profile.ground_primary_rgb,
             profile.ground_secondary_rgb,
             wx,
@@ -1128,23 +1215,50 @@ fn eval_biome_surface_rgb_rough(
             DesertSubBiome::SaharaDunes | DesertSubBiome::OasisErg
         ) {
             let wash = smoothstep(0.58, 0.74, fbm2(wx * 0.008, wy * 0.018, 3, seed ^ 0x5A1D));
-            col = lerp3(col, profile.ground_clearing_rgb, wash * 0.52);
+            macro_col = lerp3(macro_col, profile.ground_clearing_rgb, wash * 0.52);
         }
+
+        let sand_set = pbr.get(PbrMaterialSlot::DesertSand);
+        let mut sand_s = sand_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+        sand_s.albedo_lin = tint_pbr_albedo(
+            sand_s.albedo_lin,
+            sand_set.mean_albedo_lin(),
+            albedo_to_linear(macro_col),
+            0.74,
+        );
+        sand_s.normal_world =
+            (sand_s.normal_world + Vec3::new(nxy[0], nxy[1], 0.0)).normalize_or(wn);
+
         let rock_t = smoothstep(32.0, 50.0, slope_rad.to_degrees());
-        col = lerp3(col, profile.ground_rock_rgb, rock_t * 0.78);
-        return (col, 0.84, 0.0, nxy, glint, brink_plume);
+        let surf = if rock_t > 0.005 {
+            let rock_set = pbr.get(PbrMaterialSlot::AlpineGranite);
+            let mut rock_s = rock_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+            rock_s.albedo_lin = tint_pbr_albedo(
+                rock_s.albedo_lin,
+                rock_set.mean_albedo_lin(),
+                albedo_to_linear(profile.ground_rock_rgb),
+                0.42,
+            );
+            height_lerp_pbr(sand_s, rock_s, rock_t * 0.85, 0.20)
+        } else {
+            sand_s
+        };
+
+        return BiomeSurfaceSample {
+            albedo_srgb: surf.albedo_srgb(),
+            normal_world: surf.normal_world,
+            roughness: surf.roughness.clamp(0.68, 0.94),
+            micro_ao: surf.ao,
+            snow_amt: 0.0,
+            glint_mask: glint * (1.0 - rock_t),
+            brink_plume,
+        };
     }
 
-    // 3. Natural non-desert biome soil / grass / leaf-litter / snow / limestone / intertidal mud
+    // 3. Natural non-desert biomes: macro biome color grading + scanned PBR triplanar + height-lerp
     let woody = sample_sub_biome_woody_mask(wx, wy, profile.world_size_m, profile.clearing_freq, seed);
     let n_macro = fbm2(wx * 0.012, wy * 0.012, 4, seed ^ 0x600D);
     let n_med = fbm2(wx * 0.058, wy * 0.058, 3, seed ^ 0x600E);
-    let n_micro = fbm2(wx * 0.36, wy * 0.36, 2, seed ^ 0x1234);
-    // High-frequency 40 cm / 12 cm / 4 cm photographic micro-turf, leaf-litter & soil grit (eliminates smooth CG ground!)
-    let micro_fade = 1.0 - smoothstep(8.0, 72.0, dist_m);
-    let n_cm40 = fbm2(wx * 2.4, wy * 2.4, 2, seed ^ 0x33A1);
-    let n_cm12 = fbm2(wx * 8.5, wy * 8.5, 2, seed ^ 0x33A2);
-    let n_cm04 = fbm2(wx * 23.0, wy * 23.0, 1, seed ^ 0x33A3);
 
     let mut col = lerp3(profile.ground_primary_rgb, profile.ground_secondary_rgb, n_macro);
 
@@ -1159,17 +1273,10 @@ fn eval_biome_surface_rgb_rough(
         WwfBiome::Mediterranean => {
             let pink = smoothstep(0.54, 0.80, n_macro);
             col = lerp3(col, [0.84, 0.76, 0.65], pink * 0.48);
-            // Dry stony Mediterranean thyme/gravel speckle
-            col = lerp3(col, [0.56, 0.51, 0.38], smoothstep(0.52, 0.78, n_cm12) * 0.40 * micro_fade);
         }
         WwfBiome::TemperateBroadleaf => {
-            // Granular multi-toned fallen birch/oak leaf litter carpet (Reference 04 — never smooth orange clay!)
-            let litter = smoothstep(0.22, 0.78, n_med * 0.55 + n_cm40 * 0.45);
+            let litter = smoothstep(0.22, 0.78, n_med * 0.65 + n_macro * 0.35);
             col = lerp3([0.32, 0.21, 0.07], [0.56, 0.39, 0.13], litter);
-            let leaf_gold = smoothstep(0.54, 0.82, n_cm12) * micro_fade;
-            let leaf_dark = smoothstep(0.58, 0.84, 1.0 - n_cm04) * micro_fade;
-            col = lerp3(col, [0.68, 0.50, 0.16], leaf_gold * 0.52);
-            col = lerp3(col, [0.22, 0.14, 0.05], leaf_dark * 0.48);
         }
         WwfBiome::BorealTaiga | WwfBiome::TemperateConifer => {
             if let Some(wl) = water_z {
@@ -1177,96 +1284,46 @@ fn eval_biome_surface_rgb_rough(
                 col = lerp3(col, [0.46, 0.52, 0.21], bog * 0.78);
             }
             if profile.biome == WwfBiome::BorealTaiga {
-                // Warm sunlit olive bog clearings pop cleanly against dark spruce belts (Ref 2!)
                 col = lerp3(col, [0.48, 0.54, 0.22], clearing_t * 0.55);
             }
-            // Sunlit moss, pine needles & meadow grass-blade carpet
-            col = lerp3(col, [0.44, 0.52, 0.18], smoothstep(0.45, 0.76, n_cm12) * 0.44 * micro_fade);
-            col = lerp3(col, [0.24, 0.22, 0.11], smoothstep(0.60, 0.86, 1.0 - n_cm04) * 0.40 * micro_fade);
-        }
-        WwfBiome::TropicalMoist | WwfBiome::TropicalDry | WwfBiome::TropicalConifer => {
-            // Rich forest-floor leaf humus, sunlit dry grass patches & moss mottling
-            col = lerp3(col, [0.48, 0.45, 0.22], smoothstep(0.48, 0.78, n_cm40) * 0.38 * micro_fade);
-            col = lerp3(col, [0.20, 0.24, 0.09], smoothstep(0.55, 0.82, n_cm04) * 0.44 * micro_fade);
         }
         WwfBiome::TemperateGrassland => {
-            // Continuous waving golden-green sunlit prairie carpet (Reference 08!)
-            col = lerp3(col, [0.62, 0.60, 0.26], smoothstep(0.38, 0.74, n_med) * 0.58);
-            col = lerp3(col, [0.42, 0.56, 0.18], smoothstep(0.42, 0.76, n_cm40) * 0.52 * micro_fade);
-            col = lerp3(col, [0.68, 0.64, 0.28], smoothstep(0.50, 0.82, n_cm12) * 0.48 * micro_fade);
-            col = lerp3(col, [0.26, 0.36, 0.11], smoothstep(0.56, 0.84, 1.0 - n_cm04) * 0.42 * micro_fade);
-        }
-        WwfBiome::Savanna => {
-            // Patchy red-tan dry savanna earth + golden straw grass carpet (Reference 07!)
-            col = lerp3(col, [0.52, 0.40, 0.24], smoothstep(0.45, 0.75, n_cm40) * 0.48 * micro_fade);
-            col = lerp3(col, [0.48, 0.52, 0.20], smoothstep(0.48, 0.78, n_cm12) * 0.50 * micro_fade);
-            col = lerp3(col, [0.30, 0.26, 0.14], smoothstep(0.58, 0.86, 1.0 - n_cm04) * 0.38 * micro_fade);
-        }
-        WwfBiome::MontaneGrassland => {
-            // Mottled olive-gold alpine grass + earthy dry turf (Reference 10!)
-            col = lerp3(col, [0.36, 0.48, 0.17], smoothstep(0.42, 0.74, n_cm40) * 0.52 * micro_fade);
-            col = lerp3(col, [0.58, 0.52, 0.34], smoothstep(0.52, 0.80, n_cm12) * 0.46 * micro_fade);
-            col = lerp3(col, [0.24, 0.26, 0.14], smoothstep(0.58, 0.86, 1.0 - n_cm04) * 0.38 * micro_fade);
-        }
-        WwfBiome::FloodedGrassland => {
-            // Sunlit grassy foreground bank + wet olive marsh silt (Reference 09!)
-            col = lerp3(col, [0.38, 0.52, 0.18], smoothstep(0.42, 0.74, n_cm40) * 0.50 * micro_fade);
-            col = lerp3(col, [0.28, 0.30, 0.18], smoothstep(0.54, 0.82, n_cm12) * 0.40 * micro_fade);
+            col = lerp3(col, [0.62, 0.60, 0.26], smoothstep(0.38, 0.74, n_med) * 0.52);
         }
         WwfBiome::Mangroves => {
             if let Some(wl) = water_z {
                 let bank = 1.0 - smoothstep(0.0, 1.1, (wz - wl).max(0.0));
                 col = lerp3(col, [0.48, 0.46, 0.31], bank * 0.65);
             }
-            col = lerp3(col, [0.32, 0.34, 0.18], smoothstep(0.50, 0.80, n_cm12) * 0.40 * micro_fade);
         }
         WwfBiome::CoastalHeadland => {
-            // Sun-cured golden-ochre coastal headland grass, wind-bent straw streaks, sheltered olive hollows
-            col = lerp3(col, [0.64, 0.52, 0.25], smoothstep(0.38, 0.74, n_med) * 0.52);
-            col = lerp3(col, [0.33, 0.35, 0.16], smoothstep(0.45, 0.78, n_cm40) * 0.46 * micro_fade);
-            col = lerp3(col, [0.70, 0.60, 0.32], smoothstep(0.54, 0.84, n_cm12) * 0.44 * micro_fade);
-            col = lerp3(col, [0.24, 0.20, 0.12], smoothstep(0.60, 0.88, 1.0 - n_cm04) * 0.38 * micro_fade);
+            // Wind-cured golden-ochre coastal headland patches + sheltered emerald-olive turf hollows
+            col = lerp3(col, [0.70, 0.58, 0.26], smoothstep(0.38, 0.72, n_med) * 0.58);
+            col = lerp3(col, [0.22, 0.34, 0.12], smoothstep(0.46, 0.78, 1.0 - n_macro) * 0.62);
         }
         _ => {}
     }
 
     let slope_deg = slope_rad.to_degrees();
     let rock_t = if profile.biome == WwfBiome::CoastalHeadland {
-        smoothstep(21.0, 39.0, slope_deg)
+        // Expose fractured dark basalt ledges along cliff brows (15°..32°) and near sea spray
+        let sea_cliff = water_z
+            .map(|wl| (1.0 - smoothstep(4.0, 18.0, (wz - wl).max(0.0))) * 0.55)
+            .unwrap_or(0.0);
+        (smoothstep(15.0, 32.0, slope_deg) + sea_cliff * smoothstep(8.0, 22.0, slope_deg))
+            .clamp(0.0, 1.0)
     } else {
         smoothstep(26.0, 46.0, slope_deg)
     };
     let rock_col = if profile.biome == WwfBiome::CoastalHeadland {
-        // Striated dark basalt / slate cliff strata with weathered lichen/quartz veins
-        let strata = fbm2(wx * 0.06, wz * 0.22, 3, seed ^ 0x57AA);
-        lerp3(profile.ground_rock_rgb, [0.31, 0.30, 0.27], smoothstep(0.42, 0.78, strata) * 0.65)
+        // Cool dark coastal basalt/slate strata with weathered pale grey-lichen & quartz seams
+        let strata = fbm2(wx * 0.045, wz * 0.18, 3, seed ^ 0x57AA);
+        lerp3([0.16, 0.18, 0.21], [0.35, 0.36, 0.35], smoothstep(0.45, 0.80, strata) * 0.64)
     } else {
         profile.ground_rock_rgb
     };
-    col = lerp3(col, rock_col, rock_t * 0.88);
 
-    // Coastal wet splash zone (darkened wet rock & low specular roughness 0..4 m above sea level)
-    let splash_wet = if profile.biome == WwfBiome::CoastalHeadland {
-        water_z
-            .map(|wl| 1.0 - smoothstep(0.0, 4.0, (wz - wl).max(0.0)))
-            .unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    if splash_wet > 0.01 {
-        col = lerp3(col, [0.11, 0.12, 0.12], splash_wet * 0.68);
-    }
-
-    // Rich crisp multi-scale micro-soil / grass / turf relief
-    let grain = (n_micro - 0.5) * 0.14
-        + (n_med - 0.5) * 0.08
-        + (n_cm12 - 0.5) * 0.16 * micro_fade
-        + (n_cm04 - 0.5) * 0.12 * micro_fade;
-    for c in 0..3 {
-        col[c] = (col[c] + grain).clamp(0.02, 0.98);
-    }
-
-    // Snow pack (Tundra olive-moss thaw patches OR WinterSnow alpine ridges & drifts)
+    // Snow pack mask (Tundra olive-moss thaw patches OR WinterSnow alpine ridges & drifts)
     let mut snow_amt = 0.0f32;
     if profile.snow_cover > 0.05 {
         let thaw_n = fbm2(wx * 0.0044, wy * 0.0044, 4, seed ^ 0x510F);
@@ -1281,29 +1338,107 @@ fn eval_biome_surface_rgb_rough(
         let elev_snow = smoothstep(0.38, 0.62, height_norm + (n_macro - 0.5) * 0.16);
         let drift_snow = smoothstep(0.42, 0.58, n_macro) * weather.snow_load;
         let slope_shed = 1.0 - smoothstep(34.0, 52.0, slope_deg);
-        snow_amt = snow_amt.max((elev_snow.max(drift_snow * 0.90) * weather.snow_load * slope_shed).clamp(0.0, 1.0));
+        snow_amt = snow_amt.max(
+            (elev_snow.max(drift_snow * 0.90) * weather.snow_load * slope_shed).clamp(0.0, 1.0),
+        );
         let ridge_snow = 1.0 - smoothstep(26.0, 95.0, (wx + 44.0).hypot(wy + 315.0));
         snow_amt = snow_amt.max(ridge_snow * weather.snow_load);
     }
-    if snow_amt > 0.01 {
-        col = lerp3(col, [0.95, 0.97, 0.99], snow_amt);
+
+    let (base_ground_slot, rock_slot, ground_tint_s, rock_tint_s) = biome_pbr_slots(profile.biome);
+    // Open grassy clearings inside coniferous / tropical forest biomes switch smoothly to MeadowGrass
+    let ground_slot = if base_ground_slot == PbrMaterialSlot::ForestFloor && clearing_t > 0.52 {
+        PbrMaterialSlot::MeadowGrass
+    } else {
+        base_ground_slot
+    };
+
+    // Sample only active layers so flat meadows and sheer cliff walls stay fast
+    let mut surf = if snow_amt >= 0.995 {
+        pbr.get(PbrMaterialSlot::SnowPack)
+            .sample_triplanar(wx, wy, wz, wn, footprint_m)
+    } else {
+        let ground_s = if rock_t < 0.995 {
+            let g_set = pbr.get(ground_slot);
+            let mut g = g_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+            g.albedo_lin = tint_pbr_albedo(
+                g.albedo_lin,
+                g_set.mean_albedo_lin(),
+                albedo_to_linear(col),
+                ground_tint_s,
+            );
+            Some(g)
+        } else {
+            None
+        };
+        let rock_s = if rock_t > 0.005 {
+            let r_set = pbr.get(rock_slot);
+            let mut r = r_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+            r.albedo_lin = tint_pbr_albedo(
+                r.albedo_lin,
+                r_set.mean_albedo_lin(),
+                albedo_to_linear(rock_col),
+                rock_tint_s,
+            );
+            Some(r)
+        } else {
+            None
+        };
+        let rock_contrast = if profile.biome == WwfBiome::CoastalHeadland {
+            0.14
+        } else {
+            0.20
+        };
+        match (ground_s, rock_s) {
+            (Some(g), Some(r)) => height_lerp_pbr(g, r, rock_t, rock_contrast),
+            (Some(g), None) => g,
+            (None, Some(r)) => r,
+            (None, None) => PbrSample {
+                albedo_lin: albedo_to_linear(col),
+                normal_world: wn,
+                roughness: 0.86,
+                ao: 1.0,
+                height: 0.5,
+            },
+        }
+    };
+
+    // Coastal wet splash zone (darkened wet basalt & specular sheen 0..4 m above sea level)
+    let splash_wet = if profile.biome == WwfBiome::CoastalHeadland {
+        water_z
+            .map(|wl| 1.0 - smoothstep(0.0, 4.0, (wz - wl).max(0.0)))
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    if splash_wet > 0.01 {
+        surf.albedo_lin *= lerp(1.0, 0.36, splash_wet);
+        surf.roughness = lerp(surf.roughness, 0.16, splash_wet * 0.92);
     }
 
-    let wet_dark = 1.0 - weather.wetness * 0.22;
-    for c in 0..3 {
-        col[c] *= wet_dark;
+    // Height-lerped scanned SnowPack overlay (collects in rock cracks & hollows first)
+    if snow_amt > 0.01 && snow_amt < 0.995 {
+        let snow_s = pbr
+            .get(PbrMaterialSlot::SnowPack)
+            .sample_triplanar(wx, wy, wz, wn, footprint_m);
+        surf = height_lerp_pbr(surf, snow_s, snow_amt, 0.16);
     }
-    let rough = lerp(
-        0.86,
-        0.30,
-        (snow_amt * 0.35 + weather.wetness * 0.55 + splash_wet * 0.92).clamp(0.0, 1.0),
-    );
-    let turf_fade = 1.0 - smoothstep(8.0, 62.0, dist_m);
-    let mn = [
-        ((n_micro - 0.5) * 0.22 + (n_cm12 - 0.5) * 0.34 + (n_cm04 - 0.5) * 0.26) * turf_fade * (1.0 - snow_amt * 0.85),
-        ((n_med - 0.5) * 0.18 + (n_cm40 - 0.5) * 0.28 + (n_cm04 - 0.5) * 0.22) * turf_fade * (1.0 - snow_amt * 0.85),
-    ];
-    (col, rough, snow_amt, mn, 0.0, 0.0)
+
+    // Weather rain/mist darkening + wet sheen in linear reflectance
+    if weather.wetness > 0.01 {
+        surf.albedo_lin *= 1.0 - weather.wetness * 0.30;
+        surf.roughness = lerp(surf.roughness, 0.24, weather.wetness * 0.65);
+    }
+
+    BiomeSurfaceSample {
+        albedo_srgb: surf.albedo_srgb(),
+        normal_world: surf.normal_world,
+        roughness: surf.roughness.clamp(0.14, 0.98),
+        micro_ao: surf.ao.clamp(0.20, 1.0),
+        snow_amt,
+        glint_mask: 0.0,
+        brink_plume: 0.0,
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1321,6 +1456,32 @@ pub fn bake_biome_terrain_pbr(
     tex_res: u32,
     seed: u64,
 ) -> PrebakedTerrainPbr {
+    let pbr_materials = PbrMaterialLibrary::default_shared();
+    bake_biome_terrain_pbr_with_materials(
+        profile,
+        desert_erg,
+        highway,
+        weather,
+        hf,
+        water_z,
+        tex_res,
+        seed,
+        &pbr_materials,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn bake_biome_terrain_pbr_with_materials(
+    profile: &BiomeProfile,
+    desert_erg: Option<&DirectedDesertErg>,
+    highway: &BiomeHighway,
+    weather: &WorldWeather,
+    hf: &HeightField,
+    water_z: Option<f32>,
+    tex_res: u32,
+    seed: u64,
+    pbr_materials: &PbrMaterialLibrary,
+) -> PrebakedTerrainPbr {
     let res = (tex_res as usize).clamp(128, 2048);
     let mut albedo = vec![0u8; res * res * 4];
     let mut normal = vec![0u8; res * res * 4];
@@ -1331,6 +1492,7 @@ pub fn bake_biome_terrain_pbr(
     let relief = stats.relief_m.max(1.0);
     let [world_w, world_h] = hf.world_size_m();
     let eps = (world_w / res as f32).max(0.5);
+    let footprint_m = (world_w / res as f32).max(0.05);
 
     let eval_row = |py: usize, a_row: &mut [u8], n_row: &mut [u8], m_row: &mut [u8], s_row: &mut [u8]| {
         let v = py as f32 / (res - 1).max(1) as f32;
@@ -1341,25 +1503,31 @@ pub fn bake_biome_terrain_pbr(
             let wz = hf.sample_bilinear(wx, wy);
             let hx = (hf.sample_bilinear(wx + eps, wy) - hf.sample_bilinear(wx - eps, wy)) / (2.0 * eps);
             let hy = (hf.sample_bilinear(wx, wy + eps) - hf.sample_bilinear(wx, wy - eps)) / (2.0 * eps);
-            let mut nrm = Vec3::new(-hx, -hy, 1.0).normalize();
-            let slope_rad = nrm.z.clamp(0.0, 1.0).acos();
+            let macro_n = Vec3::new(-hx, -hy, 1.0).normalize();
+            let slope_rad = macro_n.z.clamp(0.0, 1.0).acos();
             let h_norm = ((wz - stats.min_z_m) / relief).clamp(0.0, 1.0);
 
-            let (mut rgb, rough, snow_amt, mnxy, _, _) = eval_biome_surface_rgb_rough(
+            let surf = eval_biome_surface_rgb_rough(
                 profile,
                 desert_erg,
                 highway,
                 weather,
+                pbr_materials,
                 wx,
                 wy,
                 wz,
+                macro_n,
                 16.0,
+                footprint_m,
                 slope_rad,
                 water_z,
                 h_norm,
                 seed,
             );
-            nrm = (nrm + Vec3::new(mnxy[0], mnxy[1], 0.0)).normalize();
+            let mut rgb = surf.albedo_srgb;
+            let nrm = surf.normal_world;
+            let rough = surf.roughness;
+            let snow_amt = surf.snow_amt;
             let (_, crgb, cmask, _) = eval_aerial_canopy_relief(
                 profile,
                 highway,
@@ -1386,7 +1554,7 @@ pub fn bake_biome_terrain_pbr(
             n_row[off + 2] = to_u8(nrm.z * 0.5 + 0.5);
             n_row[off + 3] = 255;
 
-            m_row[off] = 235;
+            m_row[off] = to_u8(surf.micro_ao);
             m_row[off + 1] = to_u8(rough);
             m_row[off + 2] = 0;
             m_row[off + 3] = 255;
@@ -1609,7 +1777,8 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         params.seed,
         |wx, wy| highway.clearance_dist_m(wx, wy),
     );
-    let pbr = bake_biome_terrain_pbr(
+    let pbr_materials = PbrMaterialLibrary::load_for_dir(params.pbr_dir.as_deref());
+    let pbr = bake_biome_terrain_pbr_with_materials(
         &profile,
         desert_erg.as_ref(),
         &highway,
@@ -1618,6 +1787,7 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         water_z,
         params.tex_res,
         params.seed,
+        &pbr_materials,
     );
 
     let mut world_mesh = hf.to_flora_mesh(
@@ -1791,6 +1961,7 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         instances,
         eco_summary,
         pbr,
+        pbr_materials,
         mesh: world_mesh,
         rcsi_bytes,
         rcsi_species,
@@ -2441,6 +2612,7 @@ fn render_terrain_and_water_pass(
     desert_erg: Option<&DirectedDesertErg>,
     highway: &BiomeHighway,
     weather: &WorldWeather,
+    pbr_materials: &PbrMaterialLibrary,
     hf: &HeightField,
     water_z: Option<f32>,
     shadow_map: Option<&SunShadowMap>,
@@ -2732,7 +2904,7 @@ fn render_terrain_and_water_pass(
                 let h_norm = ((base_z - stats.min_z_m) / relief).clamp(0.0, 1.0);
 
                 let nrm_geo = nrm;
-                let (mut alb, rough, snow_amt, mnxy, glint, brink_plume) = if is_fjord_mode {
+                let surf = if is_fjord_mode {
                     let (d, cid, dx, dy) = voronoi_crown(hp.x / 10.5, hp.y / 10.5, seed ^ 0xF107);
                     let leaf_n = fbm2(hp.x * 0.35, hp.y * 0.35, 3, seed ^ 0xF108);
                     let canopy_bump = (1.0 - (d / 0.72).clamp(0.0, 1.0)).powf(0.8);
@@ -2754,7 +2926,7 @@ fn render_terrain_and_water_pass(
                     );
                     let rock = [0.25, 0.28, 0.30];
                     let rt = smoothstep(38.0, 56.0, slope_rad.to_degrees());
-                    nrm = (nrm + Vec3::new(dx * 0.45, dy * 0.45, 0.0) * (1.0 - rt)).normalize();
+                    let fjord_nrm = (nrm + Vec3::new(dx * 0.45, dy * 0.45, 0.0) * (1.0 - rt)).normalize();
                     let col = lerp3(
                         [
                             canopy[0] * (0.55 + 0.45 * canopy_bump),
@@ -2764,17 +2936,29 @@ fn render_terrain_and_water_pass(
                         rock,
                         rt * 0.65,
                     );
-                    (col, 0.86, 0.0, [0.0, 0.0], 0.0, 0.0)
+                    BiomeSurfaceSample {
+                        albedo_srgb: col,
+                        normal_world: fjord_nrm,
+                        roughness: 0.86,
+                        micro_ao: 1.0,
+                        snow_amt: 0.0,
+                        glint_mask: 0.0,
+                        brink_plume: 0.0,
+                    }
                 } else {
+                    let footprint_m = (tt * 0.0024).clamp(0.02, 12.0);
                     eval_biome_surface_rgb_rough(
                         profile,
                         desert_erg,
                         highway,
                         weather,
+                        pbr_materials,
                         hp.x,
                         hp.y,
                         base_z,
+                        nrm_geo,
                         tt,
+                        footprint_m,
                         slope_rad,
                         water_z,
                         h_norm,
@@ -2782,7 +2966,12 @@ fn render_terrain_and_water_pass(
                     )
                 };
 
-                nrm = (nrm + Vec3::new(mnxy[0], mnxy[1], 0.0)).normalize();
+                let mut alb = surf.albedo_srgb;
+                let rough = surf.roughness;
+                let snow_amt = surf.snow_amt;
+                let glint = surf.glint_mask;
+                let brink_plume = surf.brink_plume;
+                nrm = surf.normal_world;
 
                 if include_canopy {
                     let (_, crgb, cmask, cnxy) = eval_aerial_canopy_relief(
@@ -2848,7 +3037,7 @@ fn render_terrain_and_water_pass(
                     seed,
                     is_fjord_mode,
                 );
-                let sky_ao = terrain_horizon_ao(
+                let sky_ao = (terrain_horizon_ao(
                     profile,
                     desert_erg,
                     highway,
@@ -2860,7 +3049,8 @@ fn render_terrain_and_water_pass(
                     ign * std::f32::consts::FRAC_PI_2,
                     seed,
                     is_fjord_mode,
-                );
+                ) * lerp(1.0, surf.micro_ao, 0.78))
+                .clamp(0.12, 1.0);
                 // Real 3D FloraMesh sun shadow map! Casts exact 3D branch, palm-frond & leaf shadows onto terrain!
                 let sh_3d = shadow_map
                     .map(|sm| sm.sample_pcf(hp + Vec3::Z * 0.18, 0.45))
@@ -2917,21 +3107,25 @@ fn render_terrain_and_water_pass(
                 let gp = cam.pos + rd * t_g;
                 let far_alb = lerp3(profile.ground_primary_rgb, profile.ground_secondary_rgb, 0.45);
                 let alb = if t_g < 10_000.0 {
-                    let (s_alb, ..) = eval_biome_surface_rgb_rough(
+                    let footprint_m = (t_g * 0.0024).clamp(0.25, 24.0);
+                    let s = eval_biome_surface_rgb_rough(
                         profile,
                         desert_erg,
                         highway,
                         weather,
+                        pbr_materials,
                         gp.x,
                         gp.y,
                         stats.min_z_m,
+                        Vec3::Z,
                         t_g,
+                        footprint_m,
                         0.0,
                         water_z,
                         0.15,
                         seed,
                     );
-                    lerp3(s_alb, far_alb, smoothstep(2500.0, 9000.0, t_g))
+                    lerp3(s.albedo_srgb, far_alb, smoothstep(2500.0, 9000.0, t_g))
                 } else {
                     far_alb
                 };
@@ -4862,6 +5056,7 @@ fn render_biome_single_view(
             world.desert_erg.as_ref(),
             &world.highway,
             &world.weather,
+            &world.pbr_materials,
             &world.heightfield,
             world.water_z_m,
             None,
@@ -5436,6 +5631,7 @@ fn render_biome_single_view(
         world.desert_erg.as_ref(),
         &world.highway,
         &world.weather,
+        &world.pbr_materials,
         &world.heightfield,
         world.water_z_m,
         Some(&shadow_map),
@@ -5801,6 +5997,7 @@ pub fn render_weather_fjord_4way_png(cell_w: usize, cell_h: usize, seed: u64) ->
     let rh = ch * ssaa;
     let mut rgba = vec![255u8; total_w * total_h * 4];
 
+    let fjord_pbr = PbrMaterialLibrary::default_shared();
     for (qi, (preset, label)) in presets.iter().enumerate() {
         let mut weather = WorldWeather::from_preset(*preset, seed);
         if *preset == WeatherPreset::Fair {
@@ -5813,6 +6010,7 @@ pub fn render_weather_fjord_4way_png(cell_w: usize, cell_h: usize, seed: u64) ->
             None,
             &highway,
             &weather,
+            &fjord_pbr,
             &hf,
             water_z,
             None,
