@@ -8,10 +8,11 @@ image is a live render: Rootcause builds the asset, Jolteon path-traces it.
     python3 scripts/generate_readme_assets.py --render   # re-render sources first (needs ../jolteon)
 
 Outputs:
-  assets/01_hero.png        title, headline numbers and three live renders
+  assets/01_hero.png        title, headline numbers and three live physical-sky/PBR renders
   assets/02_gallery.png     eight species rendered by Jolteon from Rootcause GLBs
   assets/03_population.png  seed-population consistency before vs after calibration
   assets/04_bench.png       cold-start timings, memory and footprint
+  assets/05_worlds.png      six physical-sky, volumetric-cloud and CC0 PBR biome worlds
 
 Typography: OpenMono (SIL OFL 1.1), fetched into out/fonts/ on first run.
 """
@@ -53,9 +54,17 @@ BARK = (196, 140, 98)
 INK = (11, 14, 21)
 
 HERO = [
-    ("hero_pine.png", "SCOTS PINE", "BLUEPRINT-GUIDED HERO TREE", "tree"),
-    ("world_winter/w_jolteon_street.png", "WINTER CONIFER WORLD", "BIOME 05 · SNOW 0.78 · STREET VIEW", "world"),
-    ("world_desert/w_jolteon_street.png", "SAHARA ERG", "DIRECTED-DESERT DUNES · STREET VIEW", "world"),
+    ("worlds/coast_day_street_air.png", "right", "COASTAL HEADLAND", "BIOME 15 · BASALT CLIFFS · TROCHOIDAL OCEAN · FAIR CUMULUS", SKY),
+    ("worlds/mediterranean_street_air.png", "left", "MEDITERRANEAN HIGHWAY", "BIOME 12 · CC0 ASPHALT & GRAVEL PBR · VOLUMETRIC CLOUDS", AMBER),
+    ("worlds/broadleaf_street_air.png", "left", "BROADLEAF FOREST", "BIOME 04 · 3D FLORA SHADOWS · SCANNED LEAF LITTER PBR", MOSS),
+]
+WORLDS = [
+    ("worlds/coast_day_street_air.png", "right", "COASTAL HEADLAND · DAY", 'biome_world("coastal_headland", sun_elev=14)', "14° SUN", SKY),
+    ("worlds/coast_dusk_street_air.png", "right", "COASTAL HEADLAND · TWILIGHT", 'biome_world("coastal_headland", sun_elev=-2.3)', "-2.3° DUSK", CORAL),
+    ("worlds/mediterranean_street_air.png", "left", "MEDITERRANEAN HIGHWAY", 'biome_world("mediterranean", weather="fair")', "ASPHALT PBR", AMBER),
+    ("worlds/winter_conifer_street_air.png", "left", "WINTER CONIFER ALPINE", 'biome_world("temperate_conifer", weather="winter_snow")', "SNOWPACK PBR", SKY),
+    ("worlds/broadleaf_street_air.png", "left", "TEMPERATE BROADLEAF", 'biome_world("temperate_broadleaf", weather="fair")', "LEAF LITTER", MOSS),
+    ("worlds/sahara_street_air.png", "left", "SAHARA ERG DUNES", 'biome_world("desert", desert_sub="sahara_dunes")', "WIND RIPPLES", AMBER),
 ]
 GALLERY = [
     ("scots_pine", "SCOTS PINE", 'tree("scots_pine", age=1)'),
@@ -111,6 +120,15 @@ def cover(img: Image.Image, w: int, h: int) -> Image.Image:
     img = img.resize((round(img.width * s), round(img.height * s)), Image.LANCZOS)
     x, y = (img.width - w) // 2, (img.height - h) // 2
     return img.crop((x, y, x + w, y + h))
+
+
+def split_street_air(path: Path, side: str) -> Image.Image:
+    """Extract the clean left (street) or right (air) panel, trimming the 28px debug pill."""
+    img = Image.open(path).convert("RGB")
+    mid = img.width // 2
+    if side == "left":
+        return img.crop((0, 28, mid, img.height))
+    return img.crop((mid, 28, img.width, img.height))
 
 
 def rounded_paste(base: Image.Image, img: Image.Image, xy, radius=10):
@@ -212,12 +230,35 @@ def render_sources() -> None:
         subprocess.run([str(CLI), "jolteon", "-e", script, "--view", "street", "--spp", "96", "--res", "960x720",
                         "--out-dir", rel(SRC / key)], cwd=ROOT, check=True, capture_output=True)
         print(f"rendered {key}")
+    render_builtin_worlds()
     (SRC / "meta.json").write_text(json.dumps(meta, indent=1))
+
+
+def render_builtin_worlds() -> None:
+    """Render the six built-in physical-sky + CC0 PBR street_air_png panels."""
+    world_scripts = [
+        ('coast_day = biome_world("coastal_headland", weather="fair", sun_elev=14.0, sun_az=200.0, size=129, tex_res=128)'),
+        ('coast_dusk = biome_world("coastal_headland", weather="fair", sun_elev=-2.3, sun_az=200.0, size=129, tex_res=128)'),
+        ('mediterranean = biome_world("mediterranean", weather="fair", size=129, tex_res=128)'),
+        ('winter_conifer = biome_world("temperate_conifer", weather="winter_snow", size=129, tex_res=128)'),
+        ('broadleaf = biome_world("temperate_broadleaf", weather="fair", size=129, tex_res=128)'),
+        ('sahara = biome_world("desert", desert_sub="sahara_dunes", weather="fair", size=129, tex_res=128)'),
+    ]
+    out_dir = SRC / "worlds"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for expr in world_scripts:
+        subprocess.run(
+            [str(CLI), "eval", "-e", expr, "--out", "street_air_png", "--out-dir", str(out_dir)],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+        )
+        print(f"rendered builtin world: {expr.split('=')[0].strip()}")
 
 
 # ── 01 hero ─────────────────────────────────────────────────────────────────
 def hero(bench: dict, pop_all: dict, schema_tok: int) -> None:
-    W, H = 2200, 1020
+    W, H = 2200, 910
     im, d = canvas(W, H)
     logo(d, 104, 96, 40, MOSS)
     title_f = font("Black", 84)
@@ -225,8 +266,8 @@ def hero(bench: dict, pop_all: dict, schema_tok: int) -> None:
     bar_x = 172 + tw(d, spaced("ROOTCAUSE"), title_f) + 40
     d.rounded_rectangle((bar_x, 54, bar_x + 14, 136), 3, fill=MOSS)
     text(d, (bar_x + 40, 88), "PROCEDURAL NATURE & WORLDS FOR AI AGENTS", font("Bold", 34), TEXT)
-    text(d, (bar_x + 40, 128), "FLORA · WIND · TERRAIN · WATER · GEOLOGY · 14 BIOMES · PURE RUST",
-         font("Regular", 22), MOSS)
+    text(d, (bar_x + 40, 128), "FLORA · TERRAIN · WATER · 15 BIOMES · PHYSICAL SKY · CC0 PBR · PURE RUST",
+         font("Regular", 21), MOSS)
 
     fp = bench["footprint"]
     chevrons(d, 64, 182, 56, [
@@ -236,15 +277,55 @@ def hero(bench: dict, pop_all: dict, schema_tok: int) -> None:
         (f"CLI · MCP ({schema_tok} TOK) · WASM", CARD, TEXT),
     ], font("Bold", 22))
 
-    cw, ch, top, gap = 650, 574, 282, 47
-    for i, (src, title, sub, kind) in enumerate(HERO):
+    cw, ch, top, gap = 650, 444, 278, 47
+    for i, (src, side, title, sub, accent) in enumerate(HERO):
         x = 64 + i * (cw + gap)
         d.rounded_rectangle((x, top, x + cw + 20, top + ch + 118), 14, fill=CARD, outline=BORDER, width=2)
-        rounded_paste(im, cover(Image.open(SRC / src).convert("RGB"), cw, ch), (x + 10, top + 10))
-        d.ellipse((x + 26, top + ch + 44, x + 38, top + ch + 56), fill=MOSS if kind == "tree" else SKY)
-        text(d, (x + 50, top + ch + 50), spaced(title), font("Bold", 24), TEXT, anchor="lm")
-        text(d, (x + 26, top + ch + 92), sub, font("Regular", 19), MUTED, anchor="lm")
+        panel = split_street_air(SRC / src, side)
+        rounded_paste(im, cover(panel, cw, ch), (x + 10, top + 10))
+        d.ellipse((x + 26, top + ch + 44, x + 38, top + ch + 56), fill=accent)
+        text(d, (x + 50, top + ch + 50), spaced(title), font("Bold", 23), TEXT, anchor="lm")
+        text(d, (x + 26, top + ch + 92), sub, font("Regular", 17), MUTED, anchor="lm")
     im.save(ASSETS / "01_hero.png", optimize=True)
+
+
+# ── 05 worlds ───────────────────────────────────────────────────────────────
+def worlds_showcase() -> None:
+    W, H = 2200, 1270
+    im, d = canvas(W, H)
+    heading(
+        d,
+        64,
+        60,
+        "BUILT-IN PHYSICAL RENDERER · HILLAIRE (2020) SKY · 3-LAYER CLOUDS · CC0 PBR",
+        "BIOME WORLDS, DAY TO CIVIL TWILIGHT",
+        SKY,
+    )
+    text(d, (W - 64, 92), "PURE RUST · ZERO GPU · MULTI-OCTAVE TRIPLANAR", font("Regular", 20), MUTED, anchor="rm")
+
+    cols, cw, ch, gx, top = 3, 650, 376, 47, 162
+    for i, (src, side, title, script, badge, accent) in enumerate(WORLDS):
+        x = 64 + (i % cols) * (cw + gx)
+        y = top + (i // cols) * (ch + 140)
+        d.rounded_rectangle((x, y, x + cw + 20, y + ch + 114), 14, fill=CARD, outline=BORDER, width=2)
+        panel = split_street_air(SRC / src, side)
+        rounded_paste(im, cover(panel, cw, ch), (x + 10, y + 10), 10)
+        d.ellipse((x + 24, y + ch + 40, x + 36, y + ch + 52), fill=accent)
+        text(d, (x + 48, y + ch + 46), title, font("Bold", 22), TEXT, anchor="lm")
+        text(d, (x + cw + 4, y + ch + 46), badge, font("Bold", 17), accent, anchor="rm")
+        text(d, (x + 24, y + ch + 86), script, font("Regular", 16), DIM, anchor="lm")
+
+    fy = top + 2 * (ch + 140) + 12
+    d.rounded_rectangle((64, fy, W - 64, fy + 58), 10, fill=CARD, outline=BORDER, width=1)
+    text(
+        d,
+        (W // 2, fy + 29),
+        "Hillaire LUT sky · Colab-trained 512-MAC neural clouds · 8 CC0 Poly Haven PBR slots · UE5 / Godot 4 / Three.js sky export",
+        font("Regular", 19),
+        MUTED,
+        anchor="mm",
+    )
+    im.save(ASSETS / "05_worlds.png", optimize=True)
 
 
 # ── 02 gallery ──────────────────────────────────────────────────────────────
@@ -404,11 +485,14 @@ def bench_chart(bench: dict, pop_all: dict, schema_tok: int) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--render", action="store_true", help="re-render source images with Rootcause + Jolteon")
+    ap.add_argument("--render-worlds", action="store_true", help="re-render built-in physical-sky + CC0 PBR biome worlds")
     args = ap.parse_args()
     ensure_fonts()
     ASSETS.mkdir(exist_ok=True)
     if args.render:
         render_sources()
+    elif args.render_worlds:
+        render_builtin_worlds()
     bench = load("readme_bench.json")
     after = load("population_all.json")
     pop_all = {"species": len(after["species"]), "consistent": sum(s["pass"] for s in after["species"])}
@@ -417,6 +501,7 @@ def main() -> None:
     gallery()
     population(load("population_before_fixes.json"), after)
     bench_chart(bench, pop_all, tok)
+    worlds_showcase()
     for p in sorted(ASSETS.glob("0*.png")):
         print(f"wrote {p.relative_to(ROOT)} ({p.stat().st_size // 1024} KB)")
 

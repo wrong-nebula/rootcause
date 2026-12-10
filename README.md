@@ -1,9 +1,9 @@
 # Rootcause
 
-**A headless procedural nature and world engine for AI agents: trees, terrain, water, rock and 14 biomes from one pure-Rust binary (2.2 MB CLI, 1.9 MB zero-import WASM), driven by CLI, MCP or a declarative pipe language.**
+**A headless procedural nature and world engine for AI agents: trees, terrain, water, rock, physical Hillaire sky, volumetric clouds, CC0 photogrammetry PBR materials, and 15 biomes from one pure-Rust binary (2.2 MB CLI, 1.9 MB zero-import WASM), driven by CLI, MCP or a declarative pipe language.**
 
 <p align="center">
-  <img src="assets/01_hero.png" alt="Rootcause — procedural nature and worlds for AI agents, path-traced by Jolteon" width="100%" />
+  <img src="assets/01_hero.png" alt="Rootcause — procedural nature, physical sky, volumetric clouds, and CC0 PBR worlds for AI agents" width="100%" />
 </p>
 
 Rootcause gives an agent a small language (`Rootcause-Pipe`) for growing species-accurate trees, eroding mountains, routing rivers, fracturing rock and composing whole biome worlds, then exports engine-ready `.glb`, heightfields, impostors and instance files for Three.js, Godot 4, Unity, Unreal Engine 5 and Blender. Every result is deterministic per seed, identical between native and WASM, and checked by a lint that costs **0 tokens when clean**. Built to run solo or compose with [Forma](https://github.com/wrong-nebula/forma), [Hullyeah](https://github.com/wrong-nebula/hullyeah), [BoneDry](https://github.com/wrong-nebula/bonedry) and [Jolteon](https://github.com/wrong-nebula/jolteon).
@@ -75,6 +75,16 @@ Path-trace the result with [Jolteon](https://github.com/wrong-nebula/jolteon). R
 
 ---
 
+## Physical Sky, Volumetric Clouds & CC0 PBR Worlds
+
+Rootcause includes a pure-Rust, zero-GPU physical sky and terrain renderer built on Hillaire (2020) atmosphere LUTs, 3-layer wind-advected volumetric clouds (cumulus, altocumulus, cirrus), curved-Earth aerial perspective with volumetric light shafts, directional trochoidal ocean waves, and 8 real CC0 Poly Haven photogrammetry PBR packs (`assets/pbr/`) sampled with logarithmic multi-octave Deliot–Heitz hex-tiling, Whiteout triplanar projection, and height-lerp blending. Export matched `*_sky.json` + drop-in sky shaders directly to Unreal Engine 5, Godot 4, and Three.js (`--out sky` / `world_bundle`). Regenerate with `python3 scripts/generate_readme_assets.py --render-worlds`.
+
+<p align="center">
+  <img src="assets/05_worlds.png" alt="Six Rootcause biome worlds rendered with Hillaire physical sky, volumetric clouds, and CC0 photogrammetry PBR materials" width="100%" />
+</p>
+
+---
+
 ## Live Render Gallery
 
 Each tile is a Rootcause `.glb` (seed 42, mature age) path-traced by Jolteon on Metal at 32 spp under a golden-hour sky. All pass Jolteon's `--strict` render oracle. Regenerate with `python3 scripts/generate_readme_assets.py --render`.
@@ -94,8 +104,8 @@ Each tile is a Rootcause `.glb` (seed 42, mature age) path-traced by Jolteon on 
 - **Terrain and water.** Tectonic uplift, Braun–Willett analytical stream-power erosion, hydraulic droplet and thermal talus erosion, Barnes Priority-Flood (`0` sinks), dendritic rivers, alpine lakes, waterfalls and `uv2` flowmaps, Roering soil creep, GEM-15 zero-drift detail, Tarboton D∞ / SVF / openness / RRIM geomorphometry, hero `alpine_massif`, seamless `world_tile` streaming, switchback roads, and `.r16` / ESRI `.asc` DEM import.
 - **Deserts.** Two-scale Kroy–Sauermann–Herrmann FFT continuum dunes with Swift–Hohenberg ripples across five soil geologies.
 - **Geology.** 3D strike/dip strata, six lithologies, chronologically T-terminated elliptical joint sets, watertight Marching-Tetrahedra rocks and cliffs (`NM=0, B=0`) and volumetric moss.
-- **Ecology and atmosphere.** All 14 WWF terrestrial biomes, a `(lat, lon, elev)` climate classifier, 4-strata scatter with road exclusion, exact UE5 ground snap (`< 1e-12 m`), six coupled weather states, wind-sculpted snow and sastrugi, volumetric clouds and fog, and small WGSL MLPs for neural clouds, snow SSS and impostor relighting.
-- **Export.** Pure-Rust `.glb` with a `2048²` terrain and biome PBR baker, tangents and QEM/foliage-aware LODs; `.rcsi` 32-byte instance streams, `.exr`, `.png`, `.r16`; `hypbr` PBR material cards; a 6-frame blind-critic lookdev sheet; and drop-in kits for Godot 4, Unity, UE5 and Blender (`rootcause init-kit`).
+- **Ecology, atmosphere & CC0 PBR.** All 15 terrestrial and coastal biomes (including `coastal_headland` with 6-band directional trochoidal ocean waves, crest subsurface scatter, whitecaps, and shoreline surf foam), a `(lat, lon, elev)` climate classifier, 4-strata scatter with road exclusion, exact UE5 ground snap (`< 1e-12 m`), six coupled weather states, Hillaire (2020) physical sky & twilight LUTs, 3-layer volumetric clouds, wind-sculpted snow and sastrugi, a Colab-trained 512-MAC Grassi neural cloud MLP, and 8 CC0 Poly Haven photogrammetry PBR slots (`assets/pbr/`, deterministic `256²` fallback on WASM).
+- **Export.** Pure-Rust `.glb` with a `2048²` terrain and biome PBR baker, tangents and QEM/foliage-aware LODs; `*_sky.json` physical sky/cloud exports + drop-in shaders for Unreal Engine 5, Godot 4, and Three.js; `.rcsi` 32-byte instance streams, `.exr`, `.png` (pure-Rust encoder & decoder), `.r16`; `hypbr` PBR material cards; a 6-frame blind-critic lookdev sheet; and engine kits (`rootcause init-kit godot4|unity|unreal5|threejs|blender`).
 
 ---
 
@@ -189,7 +199,7 @@ python3 scripts/generate_readme_assets.py        # redraws assets/ from bench/re
 
 - **Three.js + WASM playground** (no build step, no `npm install`): `node playground/serve.mjs`, then open `http://127.0.0.1:4173/playground/`. It has 19 world, biome and arboretum presets, a biome/desert/planet studio, live pipe editing with undo/redo, skeletal wind playback, a flowmap water shader, impostor shaders, and a world composer with up to 50,000 GPU-instanced trees.
 - **Annual growth viewer:** scrub years 0–60, replay light competition, energy routing and structural load, and click a branch to see its radius drivers and bending moments. Search the 100-species catalog by common or scientific name, switch seasons or hide foliage. Branch-form notes and sources: [beech](https://doi.org/10.1016/j.foreco.2014.01.037), [larch](https://research.fs.usda.gov/feis/species-reviews/lardec), [southern magnolia](https://ask.ifas.ufl.edu/publication/st371); foliage references in [`docs/catalog-foliage-references.md`](docs/catalog-foliage-references.md) and [`docs/original-foliage-references.md`](docs/original-foliage-references.md).
-- **Engine kits:** `rootcause init-kit godot4|unity|unreal5|blender --out-dir <dir>` scaffolds the loaders in [`integrations/`](integrations/) (`.glb` worlds, `.rcsi` forest streams, Tangram 6+1 LUTs, Pivot Painter 2.0 and impostor shaders).
+- **Engine kits:** `rootcause init-kit godot4|unity|unreal5|threejs|blender --out-dir <dir>` scaffolds the loaders in [`integrations/`](integrations/) (`.glb` worlds, `*_sky.json` + Hillaire/cloud shaders, `.rcsi` forest streams, Tangram 6+1 LUTs, Pivot Painter 2.0 and impostor shaders).
 - **Parallel world baking:** `rootcause batch --tiles 4x4 --size 65 --cell-m 5.0 --jobs 8 --target unreal5 --out-dir ./world_4x4` bakes seamless tiles across cores and audits every seam.
 
 ---
@@ -205,16 +215,18 @@ rootcause/
 │   ├── rootcause-impostor/  # zero-GPU octahedral impostor baker, proxies, Tangram 6+1 LUT
 │   ├── rootcause-terrain/   # uplift, erosion, Priority-Flood, water networks, dunes, tiles, roads, DEM import
 │   ├── rootcause-geology/   # strata, joint sets, watertight SDF rocks and cliffs, moss
-│   ├── rootcause-eco/       # 14 biomes, climate classifier, scatter, ground snap, .rcsi
-│   ├── rootcause-atmo/      # weather, clouds, fog, snowpack, neural WGSL MLPs
-│   ├── rootcause-export/    # CoW session, .glb + PBR bake, biome worlds, renderers, Jolteon adapter
+│   ├── rootcause-eco/       # 15 biomes, climate classifier, scatter, ground snap, .rcsi
+│   ├── rootcause-atmo/      # Hillaire sky LUTs, 3-layer volumetric clouds, sky_export, snowpack, Colab-trained 512-MAC MLP
+│   ├── rootcause-export/    # CoW session, .glb + CC0 PBR bake, pure-Rust PNG codec, biome worlds, renderers, Jolteon adapter
 │   ├── rootcause-cli/       # native CLI + 4-tool stdio MCP server
 │   └── rootcause-wasm/      # zero-import wasm32 build (ESM + worker wrappers in pkg/)
+├── assets/pbr/              # 8 CC0 Poly Haven photogrammetry PBR slots (256², optional 1024² via scripts/fetch_cc0_pbr.py)
 ├── bench/                   # README benchmark harness + committed results
-├── integrations/            # Godot 4, Unity, UE5, Blender kits
-├── playground/              # Three.js + WASM playground and growth viewer
+├── integrations/            # Godot 4, Unity, UE5, Three.js, Blender kits
+├── playground/              # Three.js + WASM playground, Hillaire sky dome, and growth viewer
 ├── plugin/                  # agent plugin bundle and skill
-└── scripts/                 # WASM build, parity verifier, README asset generator
+├── shaders/                 # drop-in Godot 4 and Three.js Hillaire + volumetric cloud shaders
+└── scripts/                 # WASM build, parity verifier, CC0 PBR fetcher, README asset generator
 ```
 
 CI ([`ci.yml`](.github/workflows/ci.yml)) runs `cargo test --workspace` with `-D warnings` on Linux, macOS and Windows, enforces `< 10 MB` CLI and `< 2 MB` WASM budgets, checks MCP protocol compliance and native == WASM parity. Tagged `v*` pushes build releases ([`release.yml`](.github/workflows/release.yml)).
@@ -224,10 +236,11 @@ CI ([`ci.yml`](.github/workflows/ci.yml)) runs `cargo test --workspace` with `-D
 ## Documentation
 
 - **Architecture and contracts:** [`docs/architecture.md`](docs/architecture.md)
+- **Physical sky, clouds & PBR roadmap:** [`docs/research/sky_quality_target.md`](docs/research/sky_quality_target.md)
 - **Research report:** [`docs/research/procedural_nature_deep_research.md`](docs/research/procedural_nature_deep_research.md)
 - **Grammar:** [`grammar/rootcause_pipe.gbnf`](grammar/rootcause_pipe.gbnf)
 - **Agent plugin:** [`plugin/README.md`](plugin/README.md)
 
 ## License
 
-MIT. See [`LICENSE`](LICENSE). README visuals in [`assets/`](assets/) are set in [OpenMono](https://github.com/anomalyco/openmono) (SIL OFL 1.1); the font is fetched at generation time and not redistributed here.
+MIT. See [`LICENSE`](LICENSE). Scanned photogrammetry PBR textures in [`assets/pbr/`](assets/pbr/) are CC0 1.0 (public domain) from [Poly Haven](https://polyhaven.com/textures); see [`assets/pbr/LICENSE.txt`](assets/pbr/LICENSE.txt). README visuals in [`assets/`](assets/) are set in [OpenMono](https://github.com/anomalyco/openmono) (SIL OFL 1.1); the font is fetched at generation time and not redistributed here.
