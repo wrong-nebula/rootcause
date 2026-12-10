@@ -1,8 +1,9 @@
-//! All 14 WWF / Olson Global Terrestrial Biomes, 5 Desert Geologies, Sub-Biome Patch Masks,
-//! Planetary Climate Classifier, and Fast O(N) Spatial-Hash 4-Strata Scatter Engine.
+//! All 14 WWF / Olson Global Terrestrial Biomes plus the Coastal Headland ocean biome,
+//! 5 Desert Geologies, Sub-Biome Patch Masks, Planetary Climate Classifier, and Fast O(N)
+//! Spatial-Hash 4-Strata Scatter Engine.
 //!
 //! Calibrated directly to eye-level (`street`) and aerial (`air`) ecological diversity:
-//! `01_tropical_moist` through `14_mangroves`.
+//! `01_tropical_moist` through `15_coastal_headland`.
 
 use crate::{EcoInstance, EcosystemSummary};
 use glam::Vec3;
@@ -29,6 +30,7 @@ pub enum WwfBiome {
     Mediterranean,
     Desert,
     Mangroves,
+    CoastalHeadland,
 }
 
 /// 5 distinct desert geology / soil sub-biomes.
@@ -71,7 +73,7 @@ impl DesertSubBiome {
 }
 
 impl WwfBiome {
-    pub const ALL: [WwfBiome; 14] = [
+    pub const ALL: [WwfBiome; 15] = [
         Self::TropicalMoist,
         Self::TropicalDry,
         Self::TropicalConifer,
@@ -86,6 +88,7 @@ impl WwfBiome {
         Self::Mediterranean,
         Self::Desert,
         Self::Mangroves,
+        Self::CoastalHeadland,
     ];
 
     pub fn index(self) -> u8 {
@@ -104,6 +107,7 @@ impl WwfBiome {
             Self::Mediterranean => 12,
             Self::Desert => 13,
             Self::Mangroves => 14,
+            Self::CoastalHeadland => 15,
         }
     }
 
@@ -123,6 +127,7 @@ impl WwfBiome {
             Self::Mediterranean => "12_mediterranean",
             Self::Desert => "13_desert",
             Self::Mangroves => "14_mangroves",
+            Self::CoastalHeadland => "15_coastal_headland",
         }
     }
 
@@ -142,6 +147,7 @@ impl WwfBiome {
             Self::Mediterranean => "12_mediterranean",
             Self::Desert => "13_desert",
             Self::Mangroves => "14_mangroves",
+            Self::CoastalHeadland => "15_coastal_headland",
         }
     }
 
@@ -177,6 +183,9 @@ impl WwfBiome {
             }
             "13" | "13_desert" | "desert" | "arid" | "arid_oasis" | "oasis" => Some(Self::Desert),
             "14" | "14_mangroves" | "mangroves" | "mangrove" | "coastal" => Some(Self::Mangroves),
+            "15" | "15_coastal_headland" | "coastal_headland" | "headland" | "ocean_headland" | "sea_cliffs" => {
+                Some(Self::CoastalHeadland)
+            }
             _ => None,
         }
     }
@@ -735,6 +744,30 @@ pub fn biome_profile(biome: WwfBiome, desert_sub: DesertSubBiome) -> BiomeProfil
                 BiomeSpeciesRule { species: "mangrove_stilt", stratum: "subcanopy", weight: 1.0, min_height_m: 2.6, max_height_m: 5.2, crown_ratio: 0.52, max_slope_deg: 24.0, min_woody_mask: 0.06, foliage_rgb: [0.19, 0.42, 0.10], bark_rgb: [0.24, 0.20, 0.16], shape_kind: 0 },
                 BiomeSpeciesRule { species: "fern", stratum: "shrub", weight: 1.0, min_height_m: 0.7, max_height_m: 1.4, crown_ratio: 0.72, max_slope_deg: 26.0, min_woody_mask: 0.04, foliage_rgb: [0.22, 0.44, 0.11], bark_rgb: [0.18, 0.24, 0.09], shape_kind: 4 },
                 BiomeSpeciesRule { species: "marsh_reed", stratum: "ground", weight: 1.0, min_height_m: 0.45, max_height_m: 1.10, crown_ratio: 0.70, max_slope_deg: 26.0, min_woody_mask: 0.0, foliage_rgb: [0.26, 0.44, 0.12], bark_rgb: [0.22, 0.28, 0.10], shape_kind: 5 },
+            ],
+        },
+        WwfBiome::CoastalHeadland => BiomeProfile {
+            biome,
+            desert_sub,
+            world_size_m: 1400.0,
+            relief_m: 110.0,
+            hill_freq: 1.8,
+            water_level_norm: Some(0.24), // open ocean bay (~25 m above seabed) beneath exposed sea cliffs
+            water_shallow_rgb: [0.05, 0.20, 0.23],
+            water_deep_rgb: [0.012, 0.052, 0.095],
+            has_highway: false,
+            is_causeway: false,
+            ground_primary_rgb: [0.54, 0.45, 0.24], // sun-cured golden-ochre dry coastal grass
+            ground_secondary_rgb: [0.39, 0.37, 0.19], // wind-bent olive-straw headland turf
+            ground_clearing_rgb: [0.64, 0.54, 0.30], // bleached dry grass & sandy bluff soil
+            ground_rock_rgb: [0.21, 0.21, 0.20], // dark weathered basalt / slate sea cliffs
+            snow_cover: 0.0,
+            clearing_freq: 2.8,
+            clearing_threshold: 0.62,
+            target_counts: [0, 0, 750, 5200],
+            species: vec![
+                BiomeSpeciesRule { species: "maquis_shrub", stratum: "shrub", weight: 1.0, min_height_m: 0.55, max_height_m: 1.25, crown_ratio: 0.78, max_slope_deg: 30.0, min_woody_mask: 0.55, foliage_rgb: [0.26, 0.31, 0.14], bark_rgb: [0.24, 0.20, 0.15], shape_kind: 4 },
+                BiomeSpeciesRule { species: "tussock_grass", stratum: "ground", weight: 1.0, min_height_m: 0.24, max_height_m: 0.58, crown_ratio: 0.76, max_slope_deg: 36.0, min_woody_mask: 0.0, foliage_rgb: [0.56, 0.48, 0.24], bark_rgb: [0.42, 0.36, 0.18], shape_kind: 5 },
             ],
         },
     }

@@ -1,0 +1,4039 @@
+{
+ "min_branch_diam_m": 0.02,
+ "fork_parent_min_d_m": 0.1,
+ "fit_trees": [
+  "belgium/PSYLA11",
+  "belgium/PSYLA13",
+  "belgium/PSYLA14",
+  "belgium/PSYLA15",
+  "belgium/PSYLA2",
+  "belgium/PSYLA4",
+  "belgium/PSYLA5",
+  "belgium/PSYLA7",
+  "belgium/PSYLA8",
+  "belgium/PSYLA9",
+  "belgium/PSYLB10",
+  "belgium/PSYLB11",
+  "belgium/PSYLB13",
+  "belgium/PSYLB14",
+  "belgium/PSYLB15",
+  "belgium/PSYLB2",
+  "belgium/PSYLB4",
+  "belgium/PSYLB5",
+  "belgium/PSYLB7",
+  "belgium/PSYLB8"
+ ],
+ "start": {
+  "habit": {
+   "limbs": 48.0,
+   "crown_base": 0.44999999999999996,
+   "limb_reach": 0.12,
+   "reach_taper": 1.0,
+   "reach_spread": 0.6,
+   "limb_pitch_deg": 15.0,
+   "pitch_spread_deg": 18.0,
+   "twig_radius_m": 0.006,
+   "pipe_exponent": 2.0,
+   "buckling_safety": 2.0
+  },
+  "objective": 2.01399
+ },
+ "best": {
+  "habit": {
+   "limbs": 69.0,
+   "crown_base": 0.46245015167768255,
+   "limb_reach": 0.13594646941257094,
+   "reach_taper": 1.1675411647331022,
+   "reach_spread": 0.6258005517264874,
+   "limb_pitch_deg": 7.97873184820228,
+   "pitch_spread_deg": 20.478578752744216,
+   "twig_radius_m": 0.0060518936565436745,
+   "pipe_exponent": 2.0426673394229486,
+   "buckling_safety": 1.7757057168257204
+  },
+  "objective": 1.3776
+ },
+ "evaluations": 260,
+ "describe": {
+  "fit_real": {
+   "trees": 20,
+   "rel_diam": [
+    0.0788,
+    0.1259,
+    0.2094
+   ],
+   "rel_len": [
+    0.0094,
+    0.0344,
+    0.1484
+   ],
+   "rel_height": [
+    0.5111,
+    0.7134,
+    0.8358
+   ],
+   "angle_deg": [
+    46.9282,
+    74.236,
+    107.4981
+   ],
+   "slenderness": [
+    57.2559,
+    73.3078,
+    108.037
+   ],
+   "n_branches": [
+    39.6,
+    56.0,
+    68.0
+   ],
+   "area_ratio": [
+    0.9387,
+    1.0483,
+    1.292
+   ],
+   "leonardo_delta_forks_d_ge_20cm": 2.533
+  },
+  "fit_synth": {
+   "trees": 60,
+   "rel_diam": [
+    0.0837,
+    0.1218,
+    0.1935
+   ],
+   "rel_len": [
+    0.0182,
+    0.0652,
+    0.1981
+   ],
+   "rel_height": [
+    0.5105,
+    0.6858,
+    0.8771
+   ],
+   "angle_deg": [
+    49.9161,
+    76.5425,
+    102.936
+   ],
+   "slenderness": [
+    66.5522,
+    73.5589,
+    82.7241
+   ],
+   "n_branches": [
+    52.0,
+    57.0,
+    60.0
+   ],
+   "area_ratio": [
+    1.0452,
+    1.0909,
+    1.1677
+   ],
+   "leonardo_delta_forks_d_ge_20cm": 4.916
+  }
+ },
+ "trace": [
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.01399
+  },
+  {
+   "habit": {
+    "limbs": 78.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.42923
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.6,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.17998
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.20800000000000002,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.51088
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.6,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.24053
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.9199999999999999,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.29217
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 32.99999999999999,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.28391
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 27.000000000000004,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.04424
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.009600000000000001,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.43915
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.38,
+    "buckling_safety": 2.0
+   },
+   "objective": 2.27456
+  },
+  {
+   "habit": {
+    "limbs": 48.0,
+    "crown_base": 0.44999999999999996,
+    "limb_reach": 0.12,
+    "reach_taper": 1.0,
+    "reach_spread": 0.6,
+    "limb_pitch_deg": 15.0,
+    "pitch_spread_deg": 18.0,
+    "twig_radius_m": 0.006,
+    "pipe_exponent": 2.0,
+    "buckling_safety": 2.88
+   },
+   "objective": 3.10189
+  },
+  {
+   "habit": {
+    "limbs": 54.0,
+    "crown_base": 0.4800000000000001,
+    "limb_reach": 0.13760000000000003,
+    "reach_taper": 1.1200000000000003,
+    "reach_spread": 0.6639999999999998,
+    "limb_pitch_deg": 18.6,
+    "pitch_spread_deg": 19.799999999999994,
+    "twig_radius_m": 0.006720000000000002,
+    "pipe_exponent": 2.076,
+    "buckling_safety": 1.1200000000000006
+   },
+   "objective": 1.79969
+  },
+  {
+   "habit": {
+    "limbs": 57.0,
+    "crown_base": 0.495,
+    "limb_reach": 0.14640000000000003,
+    "reach_taper": 1.1800000000000002,
+    "reach_spread": 0.6959999999999996,
+    "limb_pitch_deg": 20.400000000000006,
+    "pitch_spread_deg": 20.69999999999999,
+    "twig_radius_m": 0.007080000000000003,
+    "pipe_exponent": 2.114,
+    "buckling_safety": 0.6
+   },
+   "objective": 2.68813
+  },
+  {
+   "habit": {
+    "limbs": 55.0,
+    "crown_base": 0.4860000000000001,
+    "limb_reach": 0.035519999999999996,
+    "reach_taper": 1.1440000000000003,
+    "reach_spread": 0.6767999999999998,
+    "limb_pitch_deg": 19.320000000000007,
+    "pitch_spread_deg": 20.159999999999993,
+    "twig_radius_m": 0.006864000000000002,
+    "pipe_exponent": 2.0911999999999997,
+    "buckling_safety": 1.8240000000000007
+   },
+   "objective": 2.84376
+  },
+  {
+   "habit": {
+    "limbs": 50.0,
+    "crown_base": 0.45899999999999996,
+    "limb_reach": 0.16488,
+    "reach_taper": 1.036,
+    "reach_spread": 0.6191999999999999,
+    "limb_pitch_deg": 16.08,
+    "pitch_spread_deg": 18.54,
+    "twig_radius_m": 0.006216,
+    "pipe_exponent": 2.0228,
+    "buckling_safety": 1.956
+   },
+   "objective": 2.19317
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.4878000000000001,
+    "limb_reach": 0.132496,
+    "reach_taper": 1.1512000000000002,
+    "reach_spread": 0.6806400000000001,
+    "limb_pitch_deg": 19.536,
+    "pitch_spread_deg": 20.267999999999997,
+    "twig_radius_m": 0.002587200000000002,
+    "pipe_exponent": 2.09576,
+    "buckling_safety": 1.8152
+   },
+   "objective": 2.31972
+  },
+  {
+   "habit": {
+    "limbs": 21.0,
+    "crown_base": 0.49536,
+    "limb_reach": 0.1349952,
+    "reach_taper": 1.1814400000000003,
+    "reach_spread": 0.6967679999999999,
+    "limb_pitch_deg": 20.44319999999999,
+    "pitch_spread_deg": 20.721599999999995,
+    "twig_radius_m": 0.0055046400000000025,
+    "pipe_exponent": 2.114912,
+    "buckling_safety": 1.7782399999999998
+   },
+   "objective": 2.64976
+  },
+  {
+   "habit": {
+    "limbs": 64.0,
+    "crown_base": 0.46134,
+    "limb_reach": 0.12374879999999998,
+    "reach_taper": 1.04536,
+    "reach_spread": 0.6241919999999999,
+    "limb_pitch_deg": 16.360800000000005,
+    "pitch_spread_deg": 18.6804,
+    "twig_radius_m": 0.005876160000000001,
+    "pipe_exponent": 2.028728,
+    "buckling_safety": 1.9445599999999996
+   },
+   "objective": 1.69161
+  },
+  {
+   "habit": {
+    "limbs": 45.0,
+    "crown_base": 0.452268,
+    "limb_reach": 0.12074975999999997,
+    "reach_taper": 1.009072,
+    "reach_spread": 0.6048383999999998,
+    "limb_pitch_deg": 15.272160000000014,
+    "pitch_spread_deg": 18.136079999999996,
+    "twig_radius_m": 0.009575232,
+    "pipe_exponent": 2.0057456,
+    "buckling_safety": 1.988912
+   },
+   "objective": 2.55844
+  },
+  {
+   "habit": {
+    "limbs": 53.0,
+    "crown_base": 0.47891700000000015,
+    "limb_reach": 0.12955944,
+    "reach_taper": 1.1156680000000003,
+    "reach_spread": 0.6616896000000001,
+    "limb_pitch_deg": 18.470040000000004,
+    "pitch_spread_deg": 19.73502,
+    "twig_radius_m": 0.004334208000000002,
+    "pipe_exponent": 2.0732564,
+    "buckling_safety": 1.858628
+   },
+   "objective": 2.32851
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.47067000000000003,
+    "limb_reach": 0.1306744,
+    "reach_taper": 1.0826800000000003,
+    "reach_spread": 0.6440959999999999,
+    "limb_pitch_deg": 17.480400000000003,
+    "pitch_spread_deg": 19.240199999999998,
+    "twig_radius_m": 0.006298080000000002,
+    "pipe_exponent": 2.052364,
+    "buckling_safety": 1.53228
+   },
+   "objective": 1.83181
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.45567,
+    "limb_reach": 0.1218744,
+    "reach_taper": 1.02268,
+    "reach_spread": 0.6120959999999999,
+    "limb_pitch_deg": 15.680399999999999,
+    "pitch_spread_deg": 18.340200000000003,
+    "twig_radius_m": 0.00593808,
+    "pipe_exponent": 2.014364,
+    "buckling_safety": 1.97228
+   },
+   "objective": 1.83226
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.45567,
+    "limb_reach": 0.1218744,
+    "reach_taper": 1.02268,
+    "reach_spread": 0.6120959999999999,
+    "limb_pitch_deg": 15.680399999999999,
+    "pitch_spread_deg": 22.8402,
+    "twig_radius_m": 0.00593808,
+    "pipe_exponent": 2.014364,
+    "buckling_safety": 1.97228
+   },
+   "objective": 1.79135
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.53067,
+    "limb_reach": 0.1218744,
+    "reach_taper": 1.02268,
+    "reach_spread": 0.6120959999999999,
+    "limb_pitch_deg": 15.680399999999999,
+    "pitch_spread_deg": 18.340200000000003,
+    "twig_radius_m": 0.00593808,
+    "pipe_exponent": 2.014364,
+    "buckling_safety": 1.97228
+   },
+   "objective": 1.91164
+  },
+  {
+   "habit": {
+    "limbs": 57.0,
+    "crown_base": 0.46016999999999997,
+    "limb_reach": 0.1443144,
+    "reach_taper": 1.04068,
+    "reach_spread": 0.6216959999999999,
+    "limb_pitch_deg": 16.220399999999998,
+    "pitch_spread_deg": 18.6102,
+    "twig_radius_m": 0.0060460800000000006,
+    "pipe_exponent": 2.025764,
+    "buckling_safety": 1.9502799999999998
+   },
+   "objective": 1.81543
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.45567,
+    "limb_reach": 0.1218744,
+    "reach_taper": 1.32268,
+    "reach_spread": 0.6120959999999999,
+    "limb_pitch_deg": 15.680399999999999,
+    "pitch_spread_deg": 18.340200000000003,
+    "twig_radius_m": 0.00593808,
+    "pipe_exponent": 2.014364,
+    "buckling_safety": 1.97228
+   },
+   "objective": 1.96531
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.45567,
+    "limb_reach": 0.1218744,
+    "reach_taper": 1.02268,
+    "reach_spread": 0.6120959999999999,
+    "limb_pitch_deg": 15.680399999999999,
+    "pitch_spread_deg": 18.340200000000003,
+    "twig_radius_m": 0.00593808,
+    "pipe_exponent": 2.204364,
+    "buckling_safety": 1.97228
+   },
+   "objective": 1.94776
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.45567,
+    "limb_reach": 0.1218744,
+    "reach_taper": 1.02268,
+    "reach_spread": 0.6120959999999999,
+    "limb_pitch_deg": 24.6804,
+    "pitch_spread_deg": 18.340200000000003,
+    "twig_radius_m": 0.00593808,
+    "pipe_exponent": 2.014364,
+    "buckling_safety": 1.97228
+   },
+   "objective": 1.91425
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.45567,
+    "limb_reach": 0.1218744,
+    "reach_taper": 1.02268,
+    "reach_spread": 0.7720959999999999,
+    "limb_pitch_deg": 15.680399999999999,
+    "pitch_spread_deg": 18.340200000000003,
+    "twig_radius_m": 0.00593808,
+    "pipe_exponent": 2.014364,
+    "buckling_safety": 1.97228
+   },
+   "objective": 1.96923
+  },
+  {
+   "habit": {
+    "limbs": 60.0,
+    "crown_base": 0.47457000000000005,
+    "limb_reach": 0.1281224,
+    "reach_taper": 1.0982800000000001,
+    "reach_spread": 0.6524160000000001,
+    "limb_pitch_deg": 17.9484,
+    "pitch_spread_deg": 19.474199999999996,
+    "twig_radius_m": 0.0042316800000000016,
+    "pipe_exponent": 2.0622439999999997,
+    "buckling_safety": 1.87988
+   },
+   "objective": 2.25637
+  },
+  {
+   "habit": {
+    "limbs": 55.0,
+    "crown_base": 0.456804,
+    "limb_reach": 0.12224927999999997,
+    "reach_taper": 1.0272159999999997,
+    "reach_spread": 0.6145151999999995,
+    "limb_pitch_deg": 15.816479999999984,
+    "pitch_spread_deg": 18.40824000000001,
+    "twig_radius_m": 0.007725695999999999,
+    "pipe_exponent": 2.0172368,
+    "buckling_safety": 1.9667359999999996
+   },
+   "objective": 2.26911
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.47012850000000006,
+    "limb_reach": 0.12665412,
+    "reach_taper": 1.080514,
+    "reach_spread": 0.6429407999999999,
+    "limb_pitch_deg": 17.41541999999999,
+    "pitch_spread_deg": 19.20771,
+    "twig_radius_m": 0.0051051840000000005,
+    "pipe_exponent": 2.0509922,
+    "buckling_safety": 1.9015939999999998
+   },
+   "objective": 2.21244
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.4612455,
+    "limb_reach": 0.12371755999999996,
+    "reach_taper": 1.0449819999999999,
+    "reach_spread": 0.6239903999999996,
+    "limb_pitch_deg": 16.349459999999993,
+    "pitch_spread_deg": 18.674730000000007,
+    "twig_radius_m": 0.006852191999999999,
+    "pipe_exponent": 2.0284886,
+    "buckling_safety": 1.9450219999999998
+   },
+   "objective": 1.86834
+  },
+  {
+   "habit": {
+    "limbs": 58.0,
+    "crown_base": 0.47681910000000005,
+    "limb_reach": 0.12886591199999997,
+    "reach_taper": 1.1072764,
+    "reach_spread": 0.46521407999999953,
+    "limb_pitch_deg": 18.218291999999998,
+    "pitch_spread_deg": 19.609146000000006,
+    "twig_radius_m": 0.006202118400000001,
+    "pipe_exponent": 2.06794172,
+    "buckling_safety": 1.8688843999999998
+   },
+   "objective": 2.18429
+  },
+  {
+   "habit": {
+    "limbs": 57.0,
+    "crown_base": 0.46095727499999994,
+    "limb_reach": 0.12362227799999997,
+    "reach_taper": 1.0438291,
+    "reach_spread": 0.6953755199999998,
+    "limb_pitch_deg": 16.314873000000006,
+    "pitch_spread_deg": 18.657436500000003,
+    "twig_radius_m": 0.006004089600000001,
+    "pipe_exponent": 2.02775843,
+    "buckling_safety": 1.9464310999999999
+   },
+   "objective": 1.77818
+  },
+  {
+   "habit": {
+    "limbs": 58.0,
+    "crown_base": 0.4778765549999999,
+    "limb_reach": 0.12921548759999996,
+    "reach_taper": 0.7515062199999996,
+    "reach_spread": 0.6418699839999997,
+    "limb_pitch_deg": 18.345186599999984,
+    "pitch_spread_deg": 19.672593300000003,
+    "twig_radius_m": 0.0062153203199999995,
+    "pipe_exponent": 2.070620606,
+    "buckling_safety": 1.8637146199999992
+   },
+   "objective": 1.83332
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.48231786599999993,
+    "limb_reach": 0.13068370511999994,
+    "reach_taper": 0.9972714639999996,
+    "reach_spread": 0.6478247807999996,
+    "limb_pitch_deg": 18.878143920000007,
+    "pitch_spread_deg": 19.939071960000003,
+    "twig_radius_m": 0.0062707683840000005,
+    "pipe_exponent": 1.8538719272,
+    "buckling_safety": 1.842001543999999
+   },
+   "objective": 2.45115
+  },
+  {
+   "habit": {
+    "limbs": 57.0,
+    "crown_base": 0.46233196649999997,
+    "limb_reach": 0.12407672627999998,
+    "reach_taper": 1.0163278659999997,
+    "reach_spread": 0.6210281951999997,
+    "limb_pitch_deg": 16.479835980000004,
+    "pitch_spread_deg": 18.739917990000002,
+    "twig_radius_m": 0.006021252096,
+    "pipe_exponent": 2.1167409818,
+    "buckling_safety": 1.9397103859999998
+   },
+   "objective": 1.85526
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.48365025930000005,
+    "limb_reach": 0.13112417037599994,
+    "reach_taper": 0.9960010371999997,
+    "reach_spread": 0.6496112198399996,
+    "limb_pitch_deg": 8.238031115999995,
+    "pitch_spread_deg": 20.019015558000003,
+    "twig_radius_m": 0.0062874028032,
+    "pipe_exponent": 2.06434732356,
+    "buckling_safety": 1.8354876212
+   },
+   "objective": 1.68548
+  },
+  {
+   "habit": {
+    "limbs": 61.0,
+    "crown_base": 0.49764038894999985,
+    "limb_reach": 0.13574905556399994,
+    "reach_taper": 0.9826615557999993,
+    "reach_spread": 0.6683688297599993,
+    "limb_pitch_deg": 0.016846673999989292,
+    "pitch_spread_deg": 20.858423336999998,
+    "twig_radius_m": 0.0064620642048,
+    "pipe_exponent": 2.08933898534,
+    "buckling_safety": 1.7670914318
+   },
+   "objective": 1.83159
+  },
+  {
+   "habit": {
+    "limbs": 60.0,
+    "crown_base": 0.39924631116,
+    "limb_reach": 0.13297412445119994,
+    "reach_taper": 0.9906652446399997,
+    "reach_spread": 0.6571142638079996,
+    "limb_pitch_deg": 15.749557339199981,
+    "pitch_spread_deg": 20.354778669600005,
+    "twig_radius_m": 0.0063572673638400004,
+    "pipe_exponent": 2.074343988272,
+    "buckling_safety": 1.8081291454399993
+   },
+   "objective": 1.75166
+  },
+  {
+   "habit": {
+    "limbs": 61.0,
+    "crown_base": 0.45627097339199985,
+    "limb_reach": 0.13298227734143994,
+    "reach_taper": 0.9574998935680001,
+    "reach_spread": 0.6518446365695998,
+    "limb_pitch_deg": 14.96051680703998,
+    "pitch_spread_deg": 20.356258403520002,
+    "twig_radius_m": 0.005344170436608002,
+    "pipe_exponent": 2.0693904659264,
+    "buckling_safety": 1.8080085745280003
+   },
+   "objective": 1.83774
+  },
+  {
+   "habit": {
+    "limbs": 61.0,
+    "crown_base": 0.4539723082703999,
+    "limb_reach": 0.13440422127372795,
+    "reach_taper": 0.9743884330815998,
+    "reach_spread": 0.6609701296435196,
+    "limb_pitch_deg": 14.526276992447968,
+    "pitch_spread_deg": 20.614338496224,
+    "twig_radius_m": 0.006039694008729601,
+    "pipe_exponent": 1.97166798095168,
+    "buckling_safety": 1.7869798262336003
+   },
+   "objective": 1.88529
+  },
+  {
+   "habit": {
+    "limbs": 58.0,
+    "crown_base": 0.46024205194259993,
+    "limb_reach": 0.126658600028432,
+    "reach_taper": 1.0058430077704,
+    "reach_spread": 0.6310136788108798,
+    "limb_pitch_deg": 15.991446233112,
+    "pitch_spread_deg": 19.208523116556,
+    "twig_radius_m": 0.0060258625741824,
+    "pipe_exponent": 2.08047273158792,
+    "buckling_safety": 1.9015277460583997
+   },
+   "objective": 1.79283
+  },
+  {
+   "habit": {
+    "limbs": 56.0,
+    "crown_base": 0.4608275170885201,
+    "limb_reach": 0.12423393474968641,
+    "reach_taper": 1.0428850283540796,
+    "reach_spread": 0.6259874967221757,
+    "limb_pitch_deg": 16.251782050622424,
+    "pitch_spread_deg": 18.768451025311204,
+    "twig_radius_m": 0.006853114095636478,
+    "pipe_exponent": 2.0212349499575843,
+    "buckling_safety": 1.937385472011679
+   },
+   "objective": 1.98448
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.4574101093161299,
+    "limb_reach": 0.13079519169350157,
+    "reach_taper": 0.97884617726452,
+    "reach_spread": 0.6453803516077438,
+    "limb_pitch_deg": 15.283333117935591,
+    "pitch_spread_deg": 19.9593065589678,
+    "twig_radius_m": 0.005721406351365121,
+    "pipe_exponent": 2.057351586934196,
+    "buckling_safety": 1.8403527988989201
+   },
+   "objective": 1.79623
+  },
+  {
+   "habit": {
+    "limbs": 58.0,
+    "crown_base": 0.43512864634374604,
+    "limb_reach": 0.1283166653098267,
+    "reach_taper": 1.294346693374984,
+    "reach_spread": 0.6366642228133247,
+    "limb_pitch_deg": 12.254741561249524,
+    "pitch_spread_deg": 19.50945878062476,
+    "twig_radius_m": 0.005883181418517506,
+    "pipe_exponent": 2.017351006070823,
+    "buckling_safety": 1.8770070623194646
+   },
+   "objective": 1.9134
+  },
+  {
+   "habit": {
+    "limbs": 58.0,
+    "crown_base": 0.4671895778359365,
+    "limb_reach": 0.12899078202745665,
+    "reach_taper": 0.8872163383437458,
+    "reach_spread": 0.6405685437033309,
+    "limb_pitch_deg": 16.82257534031237,
+    "pitch_spread_deg": 19.63180967015619,
+    "twig_radius_m": 0.0061322855946293765,
+    "pipe_exponent": 2.0573032060177057,
+    "buckling_safety": 1.8670377305798653
+   },
+   "objective": 1.76996
+  },
+  {
+   "habit": {
+    "limbs": 61.0,
+    "crown_base": 0.4596391169109332,
+    "limb_reach": 0.13708102931531804,
+    "reach_taper": 0.996080181043733,
+    "reach_spread": 0.6721327155539909,
+    "limb_pitch_deg": 15.147963229311998,
+    "pitch_spread_deg": 21.100174014656,
+    "twig_radius_m": 0.006199262857443381,
+    "pipe_exponent": 2.0821954532743643,
+    "buckling_safety": 1.7473932284354365
+   },
+   "objective": 1.68713
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.44243294029311997,
+    "limb_reach": 0.12956235517838163,
+    "reach_taper": 0.9187602172524795,
+    "reach_spread": 0.6457400586647888,
+    "limb_pitch_deg": 12.881475875174395,
+    "pitch_spread_deg": 20.572168817587208,
+    "twig_radius_m": 0.005819499428932055,
+    "pipe_exponent": 2.0501617439292374,
+    "buckling_safety": 2.230415874122524
+   },
+   "objective": 2.17794
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.46361073507328,
+    "limb_reach": 0.1303963887945954,
+    "reach_taper": 1.04170005431312,
+    "reach_spread": 0.6445070146661971,
+    "limb_pitch_deg": 16.330668968793603,
+    "pitch_spread_deg": 19.5731922043968,
+    "twig_radius_m": 0.006178434857233015,
+    "pipe_exponent": 2.0518134359823095,
+    "buckling_safety": 1.7068139685306312
+   },
+   "objective": 1.7831
+  },
+  {
+   "habit": {
+    "limbs": 61.0,
+    "crown_base": 0.45362108730777584,
+    "limb_reach": 0.11313875293730073,
+    "reach_taper": 0.9609642281151035,
+    "reach_spread": 0.6727022615980283,
+    "limb_pitch_deg": 14.163529668933108,
+    "pitch_spread_deg": 21.394767258466565,
+    "twig_radius_m": 0.0060979704003786585,
+    "pipe_exponent": 2.081971631125699,
+    "buckling_safety": 1.7637226678286502
+   },
+   "objective": 1.86958
+  },
+  {
+   "habit": {
+    "limbs": 58.0,
+    "crown_base": 0.45853277182694396,
+    "limb_reach": 0.1365204882343252,
+    "reach_taper": 1.020751057028776,
+    "reach_spread": 0.634447565399507,
+    "limb_pitch_deg": 15.70618241723328,
+    "pitch_spread_deg": 19.30634181461664,
+    "twig_radius_m": 0.006059052600094665,
+    "pipe_exponent": 2.0398159077814246,
+    "buckling_safety": 1.9036406669571626
+   },
+   "objective": 1.76253
+  },
+  {
+   "habit": {
+    "limbs": 58.0,
+    "crown_base": 0.4566055104938087,
+    "limb_reach": 0.12780302055196385,
+    "reach_taper": 1.0311790268034344,
+    "reach_spread": 0.646831352748637,
+    "limb_pitch_deg": 15.18516641085705,
+    "pitch_spread_deg": 19.915067750628534,
+    "twig_radius_m": 0.006490173298759448,
+    "pipe_exponent": 2.0468769083609493,
+    "buckling_safety": 1.886307442541379
+   },
+   "objective": 1.81335
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.45720895961054964,
+    "limb_reach": 0.13004714890811714,
+    "reach_taper": 0.9919293896492486,
+    "reach_spread": 0.645743101892967,
+    "limb_pitch_deg": 15.258791441165954,
+    "pitch_spread_deg": 19.94824685688298,
+    "twig_radius_m": 0.005913598088213703,
+    "pipe_exponent": 2.054732917290884,
+    "buckling_safety": 1.8518414598095347
+   },
+   "objective": 1.72353
+  },
+  {
+   "habit": {
+    "limbs": 61.0,
+    "crown_base": 0.4531669494009286,
+    "limb_reach": 0.13261732199297044,
+    "reach_taper": 1.0013994726733246,
+    "reach_spread": 0.6641439101619185,
+    "limb_pitch_deg": 14.330522337291448,
+    "pitch_spread_deg": 20.81379594110573,
+    "twig_radius_m": 0.006163264178748429,
+    "pipe_exponent": 2.0186078008478177,
+    "buckling_safety": 1.8151952381321261
+   },
+   "objective": 1.72205
+  },
+  {
+   "habit": {
+    "limbs": 63.0,
+    "crown_base": 0.45723839122371446,
+    "limb_reach": 0.13955010641999654,
+    "reach_taper": 0.9803063749783893,
+    "reach_spread": 0.6934711710051822,
+    "limb_pitch_deg": 14.371593037861736,
+    "pitch_spread_deg": 16.77683824588287,
+    "twig_radius_m": 0.006296083588680514,
+    "pipe_exponent": 2.085565292605301,
+    "buckling_safety": 1.7130260318169515
+   },
+   "objective": 1.71956
+  },
+  {
+   "habit": {
+    "limbs": 61.0,
+    "crown_base": 0.44802318738052116,
+    "limb_reach": 0.13285886115048134,
+    "reach_taper": 0.9490075847983233,
+    "reach_spread": 0.670852987606782,
+    "limb_pitch_deg": 13.329508882881768,
+    "pitch_spread_deg": 19.48457524978328,
+    "twig_radius_m": 0.006079258477736999,
+    "pipe_exponent": 2.0548662279475907,
+    "buckling_safety": 1.9797344759435833
+   },
+   "objective": 1.80298
+  },
+  {
+   "habit": {
+    "limbs": 60.0,
+    "crown_base": 0.4597138481500902,
+    "limb_reach": 0.1310120068835669,
+    "reach_taper": 1.0185269369344208,
+    "reach_spread": 0.6510935079013433,
+    "limb_pitch_deg": 15.580378947315637,
+    "pitch_spread_deg": 19.55103796574342,
+    "twig_radius_m": 0.006153640762359011,
+    "pipe_exponent": 2.0525766339736298,
+    "buckling_safety": 1.775044095383869
+   },
+   "objective": 1.6962
+  },
+  {
+   "habit": {
+    "limbs": 64.0,
+    "crown_base": 0.4504279620838193,
+    "limb_reach": 0.14111091772179013,
+    "reach_taper": 0.9418181064983275,
+    "reach_spread": 0.6111280798532479,
+    "limb_pitch_deg": 13.19840604113849,
+    "pitch_spread_deg": 20.57905124732876,
+    "twig_radius_m": 0.006283513967441816,
+    "pipe_exponent": 2.0838848747246255,
+    "buckling_safety": 1.7058399435509894
+   },
+   "objective": 1.62204
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4451633056257288,
+    "limb_reach": 0.14985523758268518,
+    "reach_taper": 0.8908126097474913,
+    "reach_spread": 0.5690043597798716,
+    "limb_pitch_deg": 11.640172561707736,
+    "pitch_spread_deg": 21.539858620993133,
+    "twig_radius_m": 0.006423226151162724,
+    "pipe_exponent": 2.1119480970869384,
+    "buckling_safety": 1.5855443653264842
+   },
+   "objective": 1.71931
+  },
+  {
+   "habit": {
+    "limbs": 63.0,
+    "crown_base": 0.4408433360974594,
+    "limb_reach": 0.1381664408332002,
+    "reach_taper": 1.1093512217854977,
+    "reach_spread": 0.6600469633799003,
+    "limb_pitch_deg": 11.965869840991346,
+    "pitch_spread_deg": 19.794126392607094,
+    "twig_radius_m": 0.006185563647374927,
+    "pipe_exponent": 2.0596564324483038,
+    "buckling_safety": 1.7529937555653485
+   },
+   "objective": 1.59973
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.4276702152282208,
+    "limb_reach": 0.14275427023607198,
+    "reach_taper": 1.2204186635063738,
+    "reach_spread": 0.6697861732181849,
+    "limb_pitch_deg": 9.537517091330834,
+    "pitch_spread_deg": 19.875284753832542,
+    "twig_radius_m": 0.006212202673747703,
+    "pipe_exponent": 2.060833045663603,
+    "buckling_safety": 1.6959717680580897
+   },
+   "objective": 1.54972
+  },
+  {
+   "habit": {
+    "limbs": 65.0,
+    "crown_base": 0.4433276307867072,
+    "limb_reach": 0.13188349102668098,
+    "reach_taper": 1.0157500243959876,
+    "reach_spread": 0.6732356632474599,
+    "limb_pitch_deg": 11.848529698889934,
+    "pitch_spread_deg": 20.233382835989822,
+    "twig_radius_m": 0.006289426656640247,
+    "pipe_exponent": 2.0813471582610203,
+    "buckling_safety": 1.674857039408237
+   },
+   "objective": 1.5806
+  },
+  {
+   "habit": {
+    "limbs": 65.0,
+    "crown_base": 0.5114303553789927,
+    "limb_reach": 0.13521172812490254,
+    "reach_taper": 1.0508527927359614,
+    "reach_spread": 0.6537932447268592,
+    "limb_pitch_deg": 11.024949248861226,
+    "pitch_spread_deg": 19.160666814284426,
+    "twig_radius_m": 0.005977643751454961,
+    "pipe_exponent": 2.0482197117682492,
+    "buckling_safety": 1.7437141397190472
+   },
+   "objective": 1.59742
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.46431198608213187,
+    "limb_reach": 0.1391716195113424,
+    "reach_taper": 1.0613733283440552,
+    "reach_spread": 0.6667744352086704,
+    "limb_pitch_deg": 10.668946708434305,
+    "pitch_spread_deg": 19.409682618481735,
+    "twig_radius_m": 0.00643412215972951,
+    "pipe_exponent": 2.066528141644838,
+    "buckling_safety": 1.6783763613314147
+   },
+   "objective": 1.62256
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.47058300362799343,
+    "limb_reach": 0.13791230593016343,
+    "reach_taper": 1.0638980164541256,
+    "reach_spread": 0.6488997319490692,
+    "limb_pitch_deg": 10.864900686537382,
+    "pitch_spread_deg": 18.263310869734184,
+    "twig_radius_m": 0.006238627665391,
+    "pipe_exponent": 2.1122373262473086,
+    "buckling_safety": 1.6876588076486816
+   },
+   "objective": 1.66306
+  },
+  {
+   "habit": {
+    "limbs": 64.0,
+    "crown_base": 0.4691804842860634,
+    "limb_reach": 0.13065196140517069,
+    "reach_taper": 1.101709442444208,
+    "reach_spread": 0.6106581832945829,
+    "limb_pitch_deg": 10.122491515702237,
+    "pitch_spread_deg": 22.597563089727306,
+    "twig_radius_m": 0.00609431707080101,
+    "pipe_exponent": 2.050614241218226,
+    "buckling_safety": 1.7847545691302016
+   },
+   "objective": 1.62595
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46859835458688215,
+    "limb_reach": 0.1391180518459211,
+    "reach_taper": 1.080125381590134,
+    "reach_spread": 0.6449487814770695,
+    "limb_pitch_deg": 7.822128119925644,
+    "pitch_spread_deg": 20.432668394663533,
+    "twig_radius_m": 0.0062248951588109135,
+    "pipe_exponent": 2.0832104212988174,
+    "buckling_safety": 1.7246786003125498
+   },
+   "objective": 1.56536
+  },
+  {
+   "habit": {
+    "limbs": 65.0,
+    "crown_base": 0.4684238736543489,
+    "limb_reach": 0.1494551090986722,
+    "reach_taper": 1.0602453948425812,
+    "reach_spread": 0.6760016456738269,
+    "limb_pitch_deg": 5.3339726912264,
+    "pitch_spread_deg": 21.653760039339655,
+    "twig_radius_m": 0.006572122952932108,
+    "pipe_exponent": 2.1179555395322107,
+    "buckling_safety": 1.511186415758929
+   },
+   "objective": 1.75137
+  },
+  {
+   "habit": {
+    "limbs": 64.0,
+    "crown_base": 0.46311096841358723,
+    "limb_reach": 0.13017537727466805,
+    "reach_taper": 1.0490813487106454,
+    "reach_spread": 0.6371444114184567,
+    "limb_pitch_deg": 13.6040931728066,
+    "pitch_spread_deg": 19.423740009834912,
+    "twig_radius_m": 0.0060501507382330275,
+    "pipe_exponent": 2.0510348848830526,
+    "buckling_safety": 1.8362166039397319
+   },
+   "objective": 1.55056
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4708191270439466,
+    "limb_reach": 0.1347417493752242,
+    "reach_taper": 1.1201254473322309,
+    "reach_spread": 0.6210632692927289,
+    "limb_pitch_deg": 6.238035450613339,
+    "pitch_spread_deg": 18.898699223719444,
+    "twig_radius_m": 0.006219197671646657,
+    "pipe_exponent": 2.058255972579584,
+    "buckling_safety": 1.7261178624243523
+   },
+   "objective": 1.52598
+  },
+  {
+   "habit": {
+    "limbs": 72.0,
+    "crown_base": 0.4764091321104531,
+    "limb_reach": 0.13357210940517728,
+    "reach_taper": 1.1821480804764795,
+    "reach_spread": 0.5955285461620978,
+    "limb_pitch_deg": 1.7830715612640162,
+    "pitch_spread_deg": 17.79796182825116,
+    "twig_radius_m": 0.006229165078748294,
+    "pipe_exponent": 2.0462862322321937,
+    "buckling_safety": 1.71548017941881
+   },
+   "objective": 1.66326
+  },
+  {
+   "habit": {
+    "limbs": 72.0,
+    "crown_base": 0.44424175820366885,
+    "limb_reach": 0.14142212411438715,
+    "reach_taper": 1.1450294732024102,
+    "reach_spread": 0.637875174897266,
+    "limb_pitch_deg": 12.747968430848005,
+    "pitch_spread_deg": 19.755794413519336,
+    "twig_radius_m": 0.006117416699579368,
+    "pipe_exponent": 2.074885832097865,
+    "buckling_safety": 1.6161495179046588
+   },
+   "objective": 1.64498
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.45204076479081057,
+    "limb_reach": 0.1353359521970684,
+    "reach_taper": 1.0933587852979412,
+    "reach_spread": 0.6363817513778356,
+    "limb_pitch_deg": 10.497712409172742,
+    "pitch_spread_deg": 21.809995810542183,
+    "twig_radius_m": 0.006141949644226043,
+    "pipe_exponent": 2.019525530580668,
+    "buckling_safety": 1.7496764735071726
+   },
+   "objective": 1.5307
+  },
+  {
+   "habit": {
+    "limbs": 59.0,
+    "crown_base": 0.4799418115325633,
+    "limb_reach": 0.1306088996293809,
+    "reach_taper": 1.001893190968763,
+    "reach_spread": 0.6471076237257531,
+    "limb_pitch_deg": 8.164593460527058,
+    "pitch_spread_deg": 20.728352546161602,
+    "twig_radius_m": 0.006268067198967009,
+    "pipe_exponent": 2.045804964426672,
+    "buckling_safety": 1.8478911543716983
+   },
+   "objective": 1.66579
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45316677153589247,
+    "limb_reach": 0.1387188179931356,
+    "reach_taper": 1.1092454026439986,
+    "reach_spread": 0.6401832871043878,
+    "limb_pitch_deg": 11.602124688267764,
+    "pitch_spread_deg": 19.9989339466799,
+    "twig_radius_m": 0.006155079324426278,
+    "pipe_exponent": 2.067615615180067,
+    "buckling_safety": 1.6740849270214189
+   },
+   "objective": 1.57374
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4518003429001348,
+    "limb_reach": 0.14299243365619033,
+    "reach_taper": 1.0467204137669233,
+    "reach_spread": 0.680229636090397,
+    "limb_pitch_deg": 11.08599701018592,
+    "pitch_spread_deg": 17.366858041344155,
+    "twig_radius_m": 0.00630331927847042,
+    "pipe_exponent": 2.0734768300986786,
+    "buckling_safety": 1.6571521747243994
+   },
+   "objective": 1.65884
+  },
+  {
+   "habit": {
+    "limbs": 65.0,
+    "crown_base": 0.4648354489395813,
+    "limb_reach": 0.1337370794679256,
+    "reach_taper": 1.0879621852748869,
+    "reach_spread": 0.6280510464935364,
+    "limb_pitch_deg": 10.363367889323158,
+    "pitch_spread_deg": 21.28988682763152,
+    "twig_radius_m": 0.0061465676227183625,
+    "pipe_exponent": 2.0563298884383396,
+    "buckling_safety": 1.7528539705287511
+   },
+   "objective": 1.596
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.4567735336755562,
+    "limb_reach": 0.13338586754133527,
+    "reach_taper": 1.0923742992532426,
+    "reach_spread": 0.6163687064332827,
+    "limb_pitch_deg": 10.478426053631637,
+    "pitch_spread_deg": 20.93077935441967,
+    "twig_radius_m": 0.005906003282139692,
+    "pipe_exponent": 2.055523279030767,
+    "buckling_safety": 1.7784259043626536
+   },
+   "objective": 1.54295
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.47192667199221616,
+    "limb_reach": 0.12990155929479663,
+    "reach_taper": 1.242040759649953,
+    "reach_spread": 0.6730631871047126,
+    "limb_pitch_deg": 7.404970723426068,
+    "pitch_spread_deg": 19.83175634699083,
+    "twig_radius_m": 0.005981109337366962,
+    "pipe_exponent": 2.032494226812208,
+    "buckling_safety": 1.7654795143054116
+   },
+   "objective": 1.51307
+  },
+  {
+   "habit": {
+    "limbs": 71.0,
+    "crown_base": 0.48267602694641454,
+    "limb_reach": 0.12429688008129991,
+    "reach_taper": 1.3921520862257657,
+    "reach_spread": 0.704030740730445,
+    "limb_pitch_deg": 4.50825306456985,
+    "pitch_spread_deg": 19.458108896821866,
+    "twig_radius_m": 0.005829907022329534,
+    "pipe_exponent": 2.006798902855999,
+    "buckling_safety": 1.7952992996826223
+   },
+   "objective": 1.55079
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4030235420196875,
+    "limb_reach": 0.1347387151256631,
+    "reach_taper": 1.1712436667951172,
+    "reach_spread": 0.6342520107066719,
+    "limb_pitch_deg": 8.854431810616305,
+    "pitch_spread_deg": 21.384358686576444,
+    "twig_radius_m": 0.006287672670536215,
+    "pipe_exponent": 2.0650142927773762,
+    "buckling_safety": 1.7319583930546267
+   },
+   "objective": 1.55542
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4372560670751202,
+    "limb_reach": 0.1364136909141875,
+    "reach_taper": 1.150790570560238,
+    "reach_spread": 0.6612344017826215,
+    "limb_pitch_deg": 9.21422595441301,
+    "pitch_spread_deg": 19.274033045018335,
+    "twig_radius_m": 0.006146969808836387,
+    "pipe_exponent": 2.058640996975093,
+    "buckling_safety": 1.7186394467500978
+   },
+   "objective": 1.57889
+  },
+  {
+   "habit": {
+    "limbs": 70.0,
+    "crown_base": 0.45754957248567674,
+    "limb_reach": 0.13917331933293345,
+    "reach_taper": 1.250010840671987,
+    "reach_spread": 0.6136495327357306,
+    "limb_pitch_deg": 7.202203395950846,
+    "pitch_spread_deg": 20.13866707846574,
+    "twig_radius_m": 0.00597561940535373,
+    "pipe_exponent": 2.029082494895227,
+    "buckling_safety": 1.8053928593389839
+   },
+   "objective": 1.51554
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.46767983727937523,
+    "limb_reach": 0.1351950451291761,
+    "reach_taper": 1.1348143485300866,
+    "reach_spread": 0.6161338203911908,
+    "limb_pitch_deg": 9.434102628735353,
+    "pitch_spread_deg": 21.270943676126706,
+    "twig_radius_m": 0.006083806172461056,
+    "pipe_exponent": 2.0458769557651806,
+    "buckling_safety": 1.7789611345149003
+   },
+   "objective": 1.52338
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.4546717459672993,
+    "limb_reach": 0.13218516347743606,
+    "reach_taper": 1.1814733056235438,
+    "reach_spread": 0.6323750417267852,
+    "limb_pitch_deg": 6.61259948297409,
+    "pitch_spread_deg": 20.8004447203545,
+    "twig_radius_m": 0.00606144202647812,
+    "pipe_exponent": 2.03255460567723,
+    "buckling_safety": 1.8444908957422754
+   },
+   "objective": 1.56586
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.4542955023594476,
+    "limb_reach": 0.13381857710636094,
+    "reach_taper": 1.1634163298786575,
+    "reach_spread": 0.6343271030711859,
+    "limb_pitch_deg": 7.859980784297505,
+    "pitch_spread_deg": 20.60006702693585,
+    "twig_radius_m": 0.00608485135096516,
+    "pipe_exponent": 2.041319858052939,
+    "buckling_safety": 1.8018894035620612
+   },
+   "objective": 1.56519
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.4363795924708228,
+    "limb_reach": 0.13072603467673852,
+    "reach_taper": 1.2272515163351128,
+    "reach_spread": 0.6254852116729269,
+    "limb_pitch_deg": 10.400166584190593,
+    "pitch_spread_deg": 20.400189998825333,
+    "twig_radius_m": 0.005963617430524333,
+    "pipe_exponent": 2.0085816869093036,
+    "buckling_safety": 1.809339383101047
+   },
+   "objective": 1.57472
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4605436640578673,
+    "limb_reach": 0.13702004755362548,
+    "reach_taper": 1.1169069152763789,
+    "reach_spread": 0.6400828890260337,
+    "limb_pitch_deg": 8.466637735991888,
+    "pitch_spread_deg": 20.424548795703984,
+    "twig_radius_m": 0.006159575726739268,
+    "pipe_exponent": 2.064553237701439,
+    "buckling_safety": 1.745843796009674
+   },
+   "objective": 1.45922
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.45193207703794125,
+    "limb_reach": 0.13666580350575158,
+    "reach_taper": 1.1346586851261338,
+    "reach_spread": 0.6372580472697797,
+    "limb_pitch_deg": 10.483645310157605,
+    "pitch_spread_deg": 20.197687720306632,
+    "twig_radius_m": 0.0061186061135249095,
+    "pipe_exponent": 2.055118926084882,
+    "buckling_safety": 1.7209194583410583
+   },
+   "objective": 1.53619
+  },
+  {
+   "habit": {
+    "limbs": 65.0,
+    "crown_base": 0.5129857443813521,
+    "limb_reach": 0.13613108316246714,
+    "reach_taper": 1.1195143518758774,
+    "reach_spread": 0.6379343469469154,
+    "limb_pitch_deg": 9.815036983747078,
+    "pitch_spread_deg": 19.17606186741208,
+    "twig_radius_m": 0.005881971482551593,
+    "pipe_exponent": 2.029445418021946,
+    "buckling_safety": 1.7886426819057788
+   },
+   "objective": 1.61405
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.43051409261010365,
+    "limb_reach": 0.1350868071348641,
+    "reach_taper": 1.1583113380653072,
+    "reach_spread": 0.6351725947667328,
+    "limb_pitch_deg": 9.094583103899005,
+    "pitch_spread_deg": 20.83228448178535,
+    "twig_radius_m": 0.00618624737354006,
+    "pipe_exponent": 2.0561220740885187,
+    "buckling_safety": 1.7461294652674146
+   },
+   "objective": 1.5347
+  },
+  {
+   "habit": {
+    "limbs": 71.0,
+    "crown_base": 0.4463789428267557,
+    "limb_reach": 0.14167670698550136,
+    "reach_taper": 1.2635226678312819,
+    "reach_spread": 0.6346475829047858,
+    "limb_pitch_deg": 4.163473607775259,
+    "pitch_spread_deg": 21.418389438543695,
+    "twig_radius_m": 0.0061467127419161886,
+    "pipe_exponent": 2.0444422637573627,
+    "buckling_safety": 1.6663670432862099
+   },
+   "objective": 1.5688
+  },
+  {
+   "habit": {
+    "limbs": 66.0,
+    "crown_base": 0.45892796201687935,
+    "limb_reach": 0.13305070970237637,
+    "reach_taper": 1.1026916784908045,
+    "reach_spread": 0.636520204290039,
+    "limb_pitch_deg": 11.243938281548765,
+    "pitch_spread_deg": 19.922402367012108,
+    "twig_radius_m": 0.006074291239153818,
+    "pipe_exponent": 2.04938672960163,
+    "buckling_safety": 1.7937542137763516
+   },
+   "objective": 1.54669
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4880712453698537,
+    "limb_reach": 0.1271571019173583,
+    "reach_taper": 1.068639956032439,
+    "reach_spread": 0.5953526273194282,
+    "limb_pitch_deg": 8.571333927294624,
+    "pitch_spread_deg": 20.976268217181982,
+    "twig_radius_m": 0.005957078519482736,
+    "pipe_exponent": 2.0323548397644178,
+    "buckling_safety": 1.8261683683115049
+   },
+   "objective": 1.55603
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.442770472763629,
+    "limb_reach": 0.13885497815639358,
+    "reach_taper": 1.1824739866378904,
+    "reach_spread": 0.6511777867434958,
+    "limb_pitch_deg": 9.295971300321781,
+    "pitch_spread_deg": 20.1505306196699,
+    "twig_radius_m": 0.0061484216351814615,
+    "pipe_exponent": 2.0537134941888064,
+    "buckling_safety": 1.7285209181214434
+   },
+   "objective": 1.56607
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4662351680250417,
+    "limb_reach": 0.13346080342421107,
+    "reach_taper": 1.179473837463166,
+    "reach_spread": 0.6565730380653731,
+    "limb_pitch_deg": 7.935804229708978,
+    "pitch_spread_deg": 20.128152571347407,
+    "twig_radius_m": 0.0060703425320531145,
+    "pipe_exponent": 2.0485237322568235,
+    "buckling_safety": 1.7556616551575428
+   },
+   "objective": 1.50717
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45904661827177207,
+    "limb_reach": 0.13809668344327944,
+    "reach_taper": 1.1834588779741828,
+    "reach_spread": 0.6268662108808822,
+    "limb_pitch_deg": 7.834420565971364,
+    "pitch_spread_deg": 20.28160793708486,
+    "twig_radius_m": 0.0060675975660465,
+    "pipe_exponent": 2.046817866298333,
+    "buckling_safety": 1.7756183276743287
+   },
+   "objective": 1.44105
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.4641117506686212,
+    "limb_reach": 0.13610754634140076,
+    "reach_taper": 1.1258606319032327,
+    "reach_spread": 0.6281083547086124,
+    "limb_pitch_deg": 8.950370182363613,
+    "pitch_spread_deg": 20.847746235915345,
+    "twig_radius_m": 0.006121690949600162,
+    "pipe_exponent": 2.05521509673331,
+    "buckling_safety": 1.7624024652622872
+   },
+   "objective": 1.48356
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.46568139555090693,
+    "limb_reach": 0.13588089846442483,
+    "reach_taper": 1.118516181304305,
+    "reach_spread": 0.6305730791593813,
+    "limb_pitch_deg": 7.35233659330261,
+    "pitch_spread_deg": 19.661624009711716,
+    "twig_radius_m": 0.006189386699192962,
+    "pipe_exponent": 2.0614046051405115,
+    "buckling_safety": 1.7359808292170134
+   },
+   "objective": 1.5071
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.456292214424339,
+    "limb_reach": 0.13617799987534693,
+    "reach_taper": 1.10513285028716,
+    "reach_spread": 0.6382323202019347,
+    "limb_pitch_deg": 9.482175072582315,
+    "pitch_spread_deg": 21.117272303123084,
+    "twig_radius_m": 0.006150762685482656,
+    "pipe_exponent": 2.0420393841410536,
+    "buckling_safety": 1.7477601347584235
+   },
+   "objective": 1.50851
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.44552887833398547,
+    "limb_reach": 0.1360534273442448,
+    "reach_taper": 1.137609126670843,
+    "reach_spread": 0.6376277418963833,
+    "limb_pitch_deg": 8.780610419945447,
+    "pitch_spread_deg": 20.628416638744667,
+    "twig_radius_m": 0.006172911550139664,
+    "pipe_exponent": 2.060337655894979,
+    "buckling_safety": 1.7459866306385443
+   },
+   "objective": 1.48067
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4562378705479043,
+    "limb_reach": 0.13684292552968852,
+    "reach_taper": 1.1257828002012564,
+    "reach_spread": 0.6386704681479067,
+    "limb_pitch_deg": 9.475141523074747,
+    "pitch_spread_deg": 20.31111825800531,
+    "twig_radius_m": 0.006139090920132088,
+    "pipe_exponent": 2.0598360818931605,
+    "buckling_safety": 1.7333816271753664
+   },
+   "objective": 1.51721
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.4586585988667117,
+    "limb_reach": 0.13520295754748038,
+    "reach_taper": 1.1046406072648107,
+    "reach_spread": 0.6282257977296583,
+    "limb_pitch_deg": 9.472531894811759,
+    "pitch_spread_deg": 20.677664075061827,
+    "twig_radius_m": 0.00603278950443948,
+    "pipe_exponent": 2.060038258366103,
+    "buckling_safety": 1.7621348501861638
+   },
+   "objective": 1.50007
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.4597358130373733,
+    "limb_reach": 0.13503537862800094,
+    "reach_taper": 1.1097992968835917,
+    "reach_spread": 0.6383015466580364,
+    "limb_pitch_deg": 9.855288008770323,
+    "pitch_spread_deg": 20.173475581358048,
+    "twig_radius_m": 0.006116933482946543,
+    "pipe_exponent": 2.0569699836515345,
+    "buckling_safety": 1.769799004893013
+   },
+   "objective": 1.4822
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.44410693964304404,
+    "limb_reach": 0.13988715889484873,
+    "reach_taper": 1.1686627893913764,
+    "reach_spread": 0.6549345311221093,
+    "limb_pitch_deg": 9.002077413661361,
+    "pitch_spread_deg": 20.149916774768265,
+    "twig_radius_m": 0.006185889200243486,
+    "pipe_exponent": 2.062693141682521,
+    "buckling_safety": 1.720907782033882
+   },
+   "objective": 1.53889
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4743074547138607,
+    "limb_reach": 0.1320885747354919,
+    "reach_taper": 1.0927734356544088,
+    "reach_spread": 0.6177177581727313,
+    "limb_pitch_deg": 8.518985831643235,
+    "pitch_spread_deg": 20.700408506442983,
+    "twig_radius_m": 0.006058327123111002,
+    "pipe_exponent": 2.0484540387329284,
+    "buckling_safety": 1.7860060821605899
+   },
+   "objective": 1.53073
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4667573259461565,
+    "limb_reach": 0.13403822077533112,
+    "reach_taper": 1.111745774088651,
+    "reach_spread": 0.6270219514100758,
+    "limb_pitch_deg": 8.639758727147765,
+    "pitch_spread_deg": 20.562785573524305,
+    "twig_radius_m": 0.0060902176423941225,
+    "pipe_exponent": 2.0520138144703264,
+    "buckling_safety": 1.7697315071289128
+   },
+   "objective": 1.49954
+  },
+  {
+   "habit": {
+    "limbs": 67.0,
+    "crown_base": 0.4642804148886508,
+    "limb_reach": 0.13457186714978064,
+    "reach_taper": 1.1328460196220076,
+    "reach_spread": 0.6316521177993677,
+    "limb_pitch_deg": 7.878845163044474,
+    "pitch_spread_deg": 20.589540486309737,
+    "twig_radius_m": 0.006095350747674807,
+    "pipe_exponent": 2.049746645037722,
+    "buckling_safety": 1.7808022130098142
+   },
+   "objective": 1.51797
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4582485066330909,
+    "limb_reach": 0.13627516093471156,
+    "reach_taper": 1.127548605056444,
+    "reach_spread": 0.636915880560772,
+    "limb_pitch_deg": 9.07606743306718,
+    "pitch_spread_deg": 20.380723815081417,
+    "twig_radius_m": 0.006128155877017768,
+    "pipe_exponent": 2.057313722679301,
+    "buckling_safety": 1.7452367736339784
+   },
+   "objective": 1.52618
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4597951411648197,
+    "limb_reach": 0.13755836549845246,
+    "reach_taper": 1.1501828966252807,
+    "reach_spread": 0.633474549953458,
+    "limb_pitch_deg": 8.150529150981626,
+    "pitch_spread_deg": 20.35307836639442,
+    "twig_radius_m": 0.006113586646392884,
+    "pipe_exponent": 2.055685551999886,
+    "buckling_safety": 1.7607310618420016
+   },
+   "objective": 1.47936
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.45228774830287877,
+    "limb_reach": 0.13707505539376214,
+    "reach_taper": 1.160534002322513,
+    "reach_spread": 0.6322469763886327,
+    "limb_pitch_deg": 8.307515492958409,
+    "pitch_spread_deg": 20.455012287914766,
+    "twig_radius_m": 0.006120254558093082,
+    "pipe_exponent": 2.0535777610966557,
+    "buckling_safety": 1.7608024791564367
+   },
+   "objective": 1.4546
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.45939121565457264,
+    "limb_reach": 0.1365660310356402,
+    "reach_taper": 1.1466290874288871,
+    "reach_spread": 0.6325838787694593,
+    "limb_pitch_deg": 8.844854287370843,
+    "pitch_spread_deg": 20.227541759221456,
+    "twig_radius_m": 0.006092265524496521,
+    "pipe_exponent": 2.0518939249749337,
+    "buckling_safety": 1.772708666283671
+   },
+   "objective": 1.48577
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.46157918447019664,
+    "limb_reach": 0.13710211489234012,
+    "reach_taper": 1.1546597549387079,
+    "reach_spread": 0.6274872827947473,
+    "limb_pitch_deg": 8.392395374167492,
+    "pitch_spread_deg": 20.564677086500105,
+    "twig_radius_m": 0.006094644257823331,
+    "pipe_exponent": 2.051016481515821,
+    "buckling_safety": 1.7690103964683082
+   },
+   "objective": 1.47862
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.46290197210896433,
+    "limb_reach": 0.1360674521093053,
+    "reach_taper": 1.147602326031417,
+    "reach_spread": 0.626944081145479,
+    "limb_pitch_deg": 8.237089646559568,
+    "pitch_spread_deg": 20.422196755304583,
+    "twig_radius_m": 0.006078907604220311,
+    "pipe_exponent": 2.04941584038433,
+    "buckling_safety": 1.7726749174016208
+   },
+   "objective": 1.45402
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4588526085692419,
+    "limb_reach": 0.1366498204953799,
+    "reach_taper": 1.1440497426194967,
+    "reach_spread": 0.6275460043052702,
+    "limb_pitch_deg": 8.653476230391561,
+    "pitch_spread_deg": 20.479636006073346,
+    "twig_radius_m": 0.006050193535242989,
+    "pipe_exponent": 2.053428062332218,
+    "buckling_safety": 1.7688765889302465
+   },
+   "objective": 1.46941
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4623640069113394,
+    "limb_reach": 0.13698879095385214,
+    "reach_taper": 1.1509875296392438,
+    "reach_spread": 0.6287196450201318,
+    "limb_pitch_deg": 7.593378579636983,
+    "pitch_spread_deg": 19.971615973398286,
+    "twig_radius_m": 0.0061284921326197304,
+    "pipe_exponent": 2.054111235719422,
+    "buckling_safety": 1.755799578445671
+   },
+   "objective": 1.46446
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46264089314840684,
+    "limb_reach": 0.13577874343374527,
+    "reach_taper": 1.1814663577186744,
+    "reach_spread": 0.6417196244731276,
+    "limb_pitch_deg": 7.8851123978401745,
+    "pitch_spread_deg": 20.204880254216135,
+    "twig_radius_m": 0.006068970049049807,
+    "pipe_exponent": 2.047670799277578,
+    "buckling_safety": 1.7656399914159358
+   },
+   "objective": 1.43968
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.45766941634805547,
+    "limb_reach": 0.13713734165931318,
+    "reach_taper": 1.1442958641306715,
+    "reach_spread": 0.6325492655414084,
+    "limb_pitch_deg": 8.65829781927684,
+    "pitch_spread_deg": 20.699440120103972,
+    "twig_radius_m": 0.006109180125764577,
+    "pipe_exponent": 2.0444286252196933,
+    "buckling_safety": 1.7616892312163763
+   },
+   "objective": 1.47675
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.45764224440983814,
+    "limb_reach": 0.13746980448648397,
+    "reach_taper": 1.1546208390877195,
+    "reach_spread": 0.6327683395143945,
+    "limb_pitch_deg": 8.654781044523055,
+    "pitch_spread_deg": 20.296363097545086,
+    "twig_radius_m": 0.006103344243089294,
+    "pipe_exponent": 2.0533269740957465,
+    "buckling_safety": 1.7544999774248478
+   },
+   "objective": 1.52094
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.46166351658021143,
+    "limb_reach": 0.13633427529653008,
+    "reach_taper": 1.1581524487980954,
+    "reach_spread": 0.6292591643401249,
+    "limb_pitch_deg": 7.856632864507908,
+    "pitch_spread_deg": 20.435574211697308,
+    "twig_radius_m": 0.006081474156860654,
+    "pipe_exponent": 2.0482822556680276,
+    "buckling_safety": 1.778210270342072
+   },
+   "objective": 1.52136
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.45864756245243143,
+    "limb_reach": 0.1371859221889955,
+    "reach_taper": 1.1555037415153135,
+    "reach_spread": 0.6318910457208271,
+    "limb_pitch_deg": 8.455243999519269,
+    "pitch_spread_deg": 20.33116587608314,
+    "twig_radius_m": 0.006097876721532134,
+    "pipe_exponent": 2.0520657944888168,
+    "buckling_safety": 1.7604275506541538
+   },
+   "objective": 1.4676
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4597658146950486,
+    "limb_reach": 0.1373620269780449,
+    "reach_taper": 1.1679191312742134,
+    "reach_spread": 0.6293050584753338,
+    "limb_pitch_deg": 7.588637564089794,
+    "pitch_spread_deg": 20.525120373393268,
+    "twig_radius_m": 0.006093675114860548,
+    "pipe_exponent": 2.049749678691617,
+    "buckling_safety": 1.757545358357345
+   },
+   "objective": 1.47586
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4593560238908474,
+    "limb_reach": 0.13633042481115115,
+    "reach_taper": 1.1679125690076066,
+    "reach_spread": 0.6275804889957103,
+    "limb_pitch_deg": 8.170584383100667,
+    "pitch_spread_deg": 20.433992167620076,
+    "twig_radius_m": 0.006068371686657719,
+    "pipe_exponent": 2.0447708770050115,
+    "buckling_safety": 1.7688858221020833
+   },
+   "objective": 1.42999
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4591364652538612,
+    "limb_reach": 0.1357164544675005,
+    "reach_taper": 1.1767774051987696,
+    "reach_spread": 0.6246334585168367,
+    "limb_pitch_deg": 8.180611999160185,
+    "pitch_spread_deg": 20.474449068232907,
+    "twig_radius_m": 0.006045764206790137,
+    "pipe_exponent": 2.039313539507574,
+    "buckling_safety": 1.7729632022321242
+   },
+   "objective": 1.51983
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45712734846960057,
+    "limb_reach": 0.13663233740102573,
+    "reach_taper": 1.1660862735079591,
+    "reach_spread": 0.6335863973946133,
+    "limb_pitch_deg": 7.884355961701438,
+    "pitch_spread_deg": 20.19625646373838,
+    "twig_radius_m": 0.006082059560994149,
+    "pipe_exponent": 2.0481908265869135,
+    "buckling_safety": 1.7605815726025313
+   },
+   "objective": 1.45998
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4609287030160507,
+    "limb_reach": 0.13649610978239513,
+    "reach_taper": 1.1808082461914529,
+    "reach_spread": 0.6287318410185933,
+    "limb_pitch_deg": 7.463665145077002,
+    "pitch_spread_deg": 19.96085669886139,
+    "twig_radius_m": 0.006062099580098816,
+    "pipe_exponent": 2.055531123156486,
+    "buckling_safety": 1.7676812061316935
+   },
+   "objective": 1.45239
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.45906488233325804,
+    "limb_reach": 0.13609824102453344,
+    "reach_taper": 1.1597628020313582,
+    "reach_spread": 0.6318614045933199,
+    "limb_pitch_deg": 8.508330916461496,
+    "pitch_spread_deg": 20.022323710665727,
+    "twig_radius_m": 0.006071289484050497,
+    "pipe_exponent": 2.051366358577536,
+    "buckling_safety": 1.7738522485455945
+   },
+   "objective": 1.49398
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.459590581604601,
+    "limb_reach": 0.13704608048966704,
+    "reach_taper": 1.1658800489634995,
+    "reach_spread": 0.6299441450048303,
+    "limb_pitch_deg": 7.818560902182725,
+    "pitch_spread_deg": 20.399421207711384,
+    "twig_radius_m": 0.0060880787071580355,
+    "pipe_exponent": 2.050153848663097,
+    "buckling_safety": 1.7616220809044076
+   },
+   "objective": 1.45854
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46012568306613666,
+    "limb_reach": 0.13688969950605587,
+    "reach_taper": 1.187998251954876,
+    "reach_spread": 0.6341000869032953,
+    "limb_pitch_deg": 7.276509184517963,
+    "pitch_spread_deg": 20.05176511831325,
+    "twig_radius_m": 0.006122348098051065,
+    "pipe_exponent": 2.0470331322031106,
+    "buckling_safety": 1.761070116367526
+   },
+   "objective": 1.46748
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46062635330568813,
+    "limb_reach": 0.13629435327585235,
+    "reach_taper": 1.1830431551469716,
+    "reach_spread": 0.6301968537242323,
+    "limb_pitch_deg": 7.238994452390003,
+    "pitch_spread_deg": 20.14435509674948,
+    "twig_radius_m": 0.006079559187065708,
+    "pipe_exponent": 2.0473888675893708,
+    "buckling_safety": 1.7696476677862938
+   },
+   "objective": 1.45821
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4592483667398931,
+    "limb_reach": 0.13647150671275124,
+    "reach_taper": 1.1495576253458284,
+    "reach_spread": 0.6272071659059512,
+    "limb_pitch_deg": 8.41022632096572,
+    "pitch_spread_deg": 20.442273850206607,
+    "twig_radius_m": 0.006046530028349705,
+    "pipe_exponent": 2.052492676952329,
+    "buckling_safety": 1.770720612356675
+   },
+   "objective": 1.4893
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4599063539845758,
+    "limb_reach": 0.13678515130772972,
+    "reach_taper": 1.1783880953026142,
+    "reach_spread": 0.6323768566539594,
+    "limb_pitch_deg": 7.559938468629902,
+    "pitch_spread_deg": 20.14939230128659,
+    "twig_radius_m": 0.006103393580625725,
+    "pipe_exponent": 2.048398018390415,
+    "buckling_safety": 1.7634827403648132
+   },
+   "objective": 1.47016
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.46099845851962706,
+    "limb_reach": 0.1360545841224482,
+    "reach_taper": 1.1746894633631406,
+    "reach_spread": 0.634650056734419,
+    "limb_pitch_deg": 8.027848390470417,
+    "pitch_spread_deg": 20.319436210918106,
+    "twig_radius_m": 0.006068670867853763,
+    "pipe_exponent": 2.0462208381412945,
+    "buckling_safety": 1.7672629067590093
+   },
+   "objective": 1.48086
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4592013210813096,
+    "limb_reach": 0.1372135541272153,
+    "reach_taper": 1.1756857234908948,
+    "reach_spread": 0.6272233499382962,
+    "limb_pitch_deg": 8.002502474536016,
+    "pitch_spread_deg": 20.357800052352466,
+    "twig_radius_m": 0.006067984626352109,
+    "pipe_exponent": 2.045794371651672,
+    "buckling_safety": 1.7722520748882062
+   },
+   "objective": 1.43432
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46014236345344905,
+    "limb_reach": 0.13641326729677314,
+    "reach_taper": 1.1743604075995298,
+    "reach_spread": 0.6281561650071518,
+    "limb_pitch_deg": 7.817124764088838,
+    "pitch_spread_deg": 20.197424433240734,
+    "twig_radius_m": 0.006065235633378268,
+    "pipe_exponent": 2.050151000080749,
+    "buckling_safety": 1.7682835141168884
+   },
+   "objective": 1.43358
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4611289979999058,
+    "limb_reach": 0.13619893846022824,
+    "reach_taper": 1.1577574475195118,
+    "reach_spread": 0.6272622850705947,
+    "limb_pitch_deg": 8.203837014830114,
+    "pitch_spread_deg": 20.42809446146233,
+    "twig_radius_m": 0.006073639645439015,
+    "pipe_exponent": 2.0470933586946707,
+    "buckling_safety": 1.770780369751852
+   },
+   "objective": 1.48267
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.455821886096863,
+    "limb_reach": 0.13670274010245662,
+    "reach_taper": 1.1642232856650598,
+    "reach_spread": 0.6299137326921715,
+    "limb_pitch_deg": 8.239049938029531,
+    "pitch_spread_deg": 20.44450222776742,
+    "twig_radius_m": 0.0060943131223754,
+    "pipe_exponent": 2.0491743190508336,
+    "buckling_safety": 1.7648441506292603
+   },
+   "objective": 1.50496
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4599911885982677,
+    "limb_reach": 0.13631238904350176,
+    "reach_taper": 1.175477862077289,
+    "reach_spread": 0.6288886713599713,
+    "limb_pitch_deg": 7.704789417745339,
+    "pitch_spread_deg": 20.289173632184777,
+    "twig_radius_m": 0.006073965436861713,
+    "pipe_exponent": 2.0460798722971907,
+    "buckling_safety": 1.7692667449441886
+   },
+   "objective": 1.41689
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45947330274772413,
+    "limb_reach": 0.1366882526504091,
+    "reach_taper": 1.166896308985553,
+    "reach_spread": 0.6287623170002703,
+    "limb_pitch_deg": 7.9945726426416925,
+    "pitch_spread_deg": 20.41670668766573,
+    "twig_radius_m": 0.006078225196907877,
+    "pipe_exponent": 2.047462362834054,
+    "buckling_safety": 1.7652539515032455
+   },
+   "objective": 1.45319
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.458241686180224,
+    "limb_reach": 0.13648138110608843,
+    "reach_taper": 1.166999421257783,
+    "reach_spread": 0.6305834431951618,
+    "limb_pitch_deg": 8.027470172401053,
+    "pitch_spread_deg": 20.315124315679228,
+    "twig_radius_m": 0.006075215623825934,
+    "pipe_exponent": 2.0464808517959625,
+    "buckling_safety": 1.7647336973523076
+   },
+   "objective": 1.45336
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.46086001540109345,
+    "limb_reach": 0.13665960788250164,
+    "reach_taper": 1.1594500493234252,
+    "reach_spread": 0.6281500670079211,
+    "limb_pitch_deg": 7.881981481368825,
+    "pitch_spread_deg": 20.20280407050918,
+    "twig_radius_m": 0.006098431909638725,
+    "pipe_exponent": 2.0494410563622165,
+    "buckling_safety": 1.762342700273877
+   },
+   "objective": 1.54825
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45974085347849203,
+    "limb_reach": 0.13661006215860352,
+    "reach_taper": 1.1779554104812413,
+    "reach_spread": 0.6308402879495029,
+    "limb_pitch_deg": 7.7235467838093115,
+    "pitch_spread_deg": 20.242878642966662,
+    "twig_radius_m": 0.0060953598923543925,
+    "pipe_exponent": 2.045902004604061,
+    "buckling_safety": 1.7649779692348049
+   },
+   "objective": 1.44781
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4579592010082486,
+    "limb_reach": 0.13634151089327348,
+    "reach_taper": 1.1809415305660966,
+    "reach_spread": 0.6306220925807288,
+    "limb_pitch_deg": 8.100283714961762,
+    "pitch_spread_deg": 20.48622249586232,
+    "twig_radius_m": 0.006053764436762513,
+    "pipe_exponent": 2.044384914868883,
+    "buckling_safety": 1.7729655399824917
+   },
+   "objective": 1.42966
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46342479329475617,
+    "limb_reach": 0.13622613283148183,
+    "reach_taper": 1.1795119432046692,
+    "reach_spread": 0.6290000988741898,
+    "limb_pitch_deg": 7.715462013687507,
+    "pitch_spread_deg": 20.252868392223068,
+    "twig_radius_m": 0.0060497734869032595,
+    "pipe_exponent": 2.043693771343876,
+    "buckling_safety": 1.7720883674977554
+   },
+   "objective": 1.44047
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45857684045068337,
+    "limb_reach": 0.1367353733479609,
+    "reach_taper": 1.1903286804872486,
+    "reach_spread": 0.6319991092564858,
+    "limb_pitch_deg": 7.652999936658411,
+    "pitch_spread_deg": 20.2342309446803,
+    "twig_radius_m": 0.006065673732132494,
+    "pipe_exponent": 2.04509481422988,
+    "buckling_safety": 1.7664137479243438
+   },
+   "objective": 1.45253
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4582230563171733,
+    "limb_reach": 0.13701588553084346,
+    "reach_taper": 1.176524508068442,
+    "reach_spread": 0.6240811480970749,
+    "limb_pitch_deg": 7.754018870255699,
+    "pitch_spread_deg": 20.325848141976973,
+    "twig_radius_m": 0.006070043082573492,
+    "pipe_exponent": 2.0457421300009733,
+    "buckling_safety": 1.7697613791502538
+   },
+   "objective": 1.44096
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46097610268396627,
+    "limb_reach": 0.13669598943215427,
+    "reach_taper": 1.1861195675359313,
+    "reach_spread": 0.6268473026167146,
+    "limb_pitch_deg": 7.699706827895994,
+    "pitch_spread_deg": 20.33230480247539,
+    "twig_radius_m": 0.006062463818350832,
+    "pipe_exponent": 2.0453343719873076,
+    "buckling_safety": 1.7732961249165453
+   },
+   "objective": 1.46705
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4589252903061596,
+    "limb_reach": 0.13653503318760488,
+    "reach_taper": 1.17177945782732,
+    "reach_spread": 0.62964940805055,
+    "limb_pitch_deg": 7.945529336274788,
+    "pitch_spread_deg": 20.31941943737827,
+    "twig_radius_m": 0.006072027672457158,
+    "pipe_exponent": 2.0461942318437987,
+    "buckling_safety": 1.766874304243367
+   },
+   "objective": 1.42168
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4596348836281533,
+    "limb_reach": 0.1364584739952728,
+    "reach_taper": 1.1871993095765143,
+    "reach_spread": 0.6288458470216621,
+    "limb_pitch_deg": 7.722795696381972,
+    "pitch_spread_deg": 20.211264980431398,
+    "twig_radius_m": 0.006058214740378747,
+    "pipe_exponent": 2.0440992347511653,
+    "buckling_safety": 1.7730999413136312
+   },
+   "objective": 1.46846
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4595136979678315,
+    "limb_reach": 0.13663080798662502,
+    "reach_taper": 1.1719720591332936,
+    "reach_spread": 0.6287831995056182,
+    "limb_pitch_deg": 7.926628406076766,
+    "pitch_spread_deg": 20.365346260857148,
+    "twig_radius_m": 0.006073222582775595,
+    "pipe_exponent": 2.0466215808133317,
+    "buckling_safety": 1.767215448955842
+   },
+   "objective": 1.46077
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45945823945221365,
+    "limb_reach": 0.13642371111555332,
+    "reach_taper": 1.1736286599523045,
+    "reach_spread": 0.6292690397052607,
+    "limb_pitch_deg": 7.82515937701006,
+    "pitch_spread_deg": 20.304296534781525,
+    "twig_radius_m": 0.006072996554659436,
+    "pipe_exponent": 2.046137052070495,
+    "buckling_safety": 1.7680705245937776
+   },
+   "objective": 1.42133
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4589751948032582,
+    "limb_reach": 0.13632694996838762,
+    "reach_taper": 1.1782096963216928,
+    "reach_spread": 0.6297553819703501,
+    "limb_pitch_deg": 7.902536566353554,
+    "pitch_spread_deg": 20.387698064023553,
+    "twig_radius_m": 0.0060638649368121135,
+    "pipe_exponent": 2.0452323935830368,
+    "buckling_safety": 1.77111614246334
+   },
+   "objective": 1.42971
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45967360624455755,
+    "limb_reach": 0.13632140692732647,
+    "reach_taper": 1.1716952155424478,
+    "reach_spread": 0.6282345801778408,
+    "limb_pitch_deg": 7.937686900423003,
+    "pitch_spread_deg": 20.361582899902427,
+    "twig_radius_m": 0.006071168561759716,
+    "pipe_exponent": 2.045425374651101,
+    "buckling_safety": 1.7690762835231357
+   },
+   "objective": 1.40553
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4600667760258583,
+    "limb_reach": 0.13636282817013748,
+    "reach_taper": 1.1749191348384094,
+    "reach_spread": 0.6285224181835615,
+    "limb_pitch_deg": 7.760957090917088,
+    "pitch_spread_deg": 20.243299032712756,
+    "twig_radius_m": 0.006069600535119991,
+    "pipe_exponent": 2.0481154361889695,
+    "buckling_safety": 1.7687751295305385
+   },
+   "objective": 1.43522
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4595962548397887,
+    "limb_reach": 0.13676297158535852,
+    "reach_taper": 1.175581792784092,
+    "reach_spread": 0.6280560106491337,
+    "limb_pitch_deg": 7.853645946140674,
+    "pitch_spread_deg": 20.323486842268622,
+    "twig_radius_m": 0.006070975031606912,
+    "pipe_exponent": 2.0459371219744313,
+    "buckling_safety": 1.7707594099161974
+   },
+   "objective": 1.44018
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46170799094651194,
+    "limb_reach": 0.1362692609374918,
+    "reach_taper": 1.1774949026409791,
+    "reach_spread": 0.6289443851170806,
+    "limb_pitch_deg": 7.710125715716423,
+    "pitch_spread_deg": 20.271021012203924,
+    "twig_radius_m": 0.006061869461882486,
+    "pipe_exponent": 2.0448868218205334,
+    "buckling_safety": 1.770677556220972
+   },
+   "objective": 1.42019
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45910712245772056,
+    "limb_reach": 0.1366641372871726,
+    "reach_taper": 1.1760011850728656,
+    "reach_spread": 0.6264849097285231,
+    "limb_pitch_deg": 7.729404144000519,
+    "pitch_spread_deg": 20.307510887080877,
+    "twig_radius_m": 0.006072004259717603,
+    "pipe_exponent": 2.045911001149082,
+    "buckling_safety": 1.7695140620472212
+   },
+   "objective": 1.42714
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4598660210383798,
+    "limb_reach": 0.13646122560105264,
+    "reach_taper": 1.1767166362792651,
+    "reach_spread": 0.629864479654737,
+    "limb_pitch_deg": 7.714168100777329,
+    "pitch_spread_deg": 20.26602613757572,
+    "twig_radius_m": 0.006084662664608053,
+    "pipe_exponent": 2.045990938450626,
+    "buckling_safety": 1.7671223570894967
+   },
+   "objective": 1.43504
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45928401452447554,
+    "limb_reach": 0.13652388119573133,
+    "reach_taper": 1.182903271282269,
+    "reach_spread": 0.6304438903082286,
+    "limb_pitch_deg": 7.678894677201875,
+    "pitch_spread_deg": 20.261702288432538,
+    "twig_radius_m": 0.006069819584497104,
+    "pipe_exponent": 2.0455873432635356,
+    "buckling_safety": 1.7678402464342664
+   },
+   "objective": 1.44944
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.459732245672996,
+    "limb_reach": 0.13650032084695543,
+    "reach_taper": 1.171187085531421,
+    "reach_spread": 0.6288254941801208,
+    "limb_pitch_deg": 7.849681030193516,
+    "pitch_spread_deg": 20.352940159925254,
+    "twig_radius_m": 0.006076095316884795,
+    "pipe_exponent": 2.0467711175656227,
+    "buckling_safety": 1.7672603482237168
+   },
+   "objective": 1.42529
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46035091349143487,
+    "limb_reach": 0.13635715910085625,
+    "reach_taper": 1.1672791629258843,
+    "reach_spread": 0.6269251838370874,
+    "limb_pitch_deg": 7.918736180653632,
+    "pitch_spread_deg": 20.35970475209935,
+    "twig_radius_m": 0.006073620967485461,
+    "pipe_exponent": 2.0465100826866824,
+    "buckling_safety": 1.770487465276251
+   },
+   "objective": 1.40314
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46088436297491464,
+    "limb_reach": 0.13627379805341866,
+    "reach_taper": 1.159467108747692,
+    "reach_spread": 0.6251658306015166,
+    "limb_pitch_deg": 8.038656932379496,
+    "pitch_spread_deg": 20.40870598393276,
+    "twig_radius_m": 0.0060755216589796395,
+    "pipe_exponent": 2.046971452398256,
+    "buckling_safety": 1.771811074697243
+   },
+   "objective": 1.43254
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.460189604906451,
+    "limb_reach": 0.13603690621432857,
+    "reach_taper": 1.1729401154524197,
+    "reach_spread": 0.629086898133773,
+    "limb_pitch_deg": 7.757002958617413,
+    "pitch_spread_deg": 20.305163780229414,
+    "twig_radius_m": 0.006072994707551363,
+    "pipe_exponent": 2.0462748961182364,
+    "buckling_safety": 1.7675139128663306
+   },
+   "objective": 1.42926
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.45974364949649993,
+    "limb_reach": 0.1363718652383878,
+    "reach_taper": 1.1732069695209046,
+    "reach_spread": 0.6287333865893876,
+    "limb_pitch_deg": 7.848900987381057,
+    "pitch_spread_deg": 20.397724539288603,
+    "twig_radius_m": 0.006075048038524558,
+    "pipe_exponent": 2.0437284738895514,
+    "buckling_safety": 1.7692459499191475
+   },
+   "objective": 1.40754
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4599199301756024,
+    "limb_reach": 0.13625559573493964,
+    "reach_taper": 1.1707075347283762,
+    "reach_spread": 0.6271651065051421,
+    "limb_pitch_deg": 7.922636554841574,
+    "pitch_spread_deg": 20.401337114768218,
+    "twig_radius_m": 0.006058062983819797,
+    "pipe_exponent": 2.0454004787156803,
+    "buckling_safety": 1.7713234409261194
+   },
+   "objective": 1.40666
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4609997034851929,
+    "limb_reach": 0.1363756005209151,
+    "reach_taper": 1.1677140423672852,
+    "reach_spread": 0.6267561490964874,
+    "limb_pitch_deg": 7.738288086962953,
+    "pitch_spread_deg": 20.282392998469327,
+    "twig_radius_m": 0.006077700321017274,
+    "pipe_exponent": 2.046192640609798,
+    "buckling_safety": 1.7673711152448321
+   },
+   "objective": 1.40507
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4599473130977485,
+    "limb_reach": 0.1367333831362915,
+    "reach_taper": 1.1719384086195312,
+    "reach_spread": 0.6269584831256073,
+    "limb_pitch_deg": 7.8800787203682034,
+    "pitch_spread_deg": 20.36037312591144,
+    "twig_radius_m": 0.006069511672971206,
+    "pipe_exponent": 2.045133686972911,
+    "buckling_safety": 1.7709447853175417
+   },
+   "objective": 1.42412
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4611978336744845,
+    "limb_reach": 0.1361200012332712,
+    "reach_taper": 1.1680647837084188,
+    "reach_spread": 0.6296551862102743,
+    "limb_pitch_deg": 7.937812450258626,
+    "pitch_spread_deg": 20.368598466826093,
+    "twig_radius_m": 0.006070003603455687,
+    "pipe_exponent": 2.0453421191068313,
+    "buckling_safety": 1.769230780790715
+   },
+   "objective": 1.40097
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.46224318928286645,
+    "limb_reach": 0.13584793320632052,
+    "reach_taper": 1.1640965830261951,
+    "reach_spread": 0.6312403244511497,
+    "limb_pitch_deg": 8.042016603387673,
+    "pitch_spread_deg": 20.399142256698696,
+    "twig_radius_m": 0.00606900327532473,
+    "pipe_exponent": 2.0450576780857057,
+    "buckling_safety": 1.7690891401624622
+   },
+   "objective": 1.41468
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46086582805950693,
+    "limb_reach": 0.13620775375075156,
+    "reach_taper": 1.1722544228852632,
+    "reach_spread": 0.627480540164707,
+    "limb_pitch_deg": 7.835161848078656,
+    "pitch_spread_deg": 20.32630085536188,
+    "twig_radius_m": 0.006064694203602671,
+    "pipe_exponent": 2.0441962029985326,
+    "buckling_safety": 1.7718785811276194
+   },
+   "objective": 1.40422
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.460834463627106,
+    "limb_reach": 0.13586956558430752,
+    "reach_taper": 1.1715663026502994,
+    "reach_spread": 0.6294519626270405,
+    "limb_pitch_deg": 7.795780783446055,
+    "pitch_spread_deg": 20.312053435265778,
+    "twig_radius_m": 0.006070314353642553,
+    "pipe_exponent": 2.0456461367963685,
+    "buckling_safety": 1.7683809031958093
+   },
+   "objective": 1.42844
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4601691007300879,
+    "limb_reach": 0.13651742874829548,
+    "reach_taper": 1.1718453821272234,
+    "reach_spread": 0.6275818530009656,
+    "limb_pitch_deg": 7.859004236137665,
+    "pitch_spread_deg": 20.348293203250023,
+    "twig_radius_m": 0.006069712343139043,
+    "pipe_exponent": 2.0452617994287756,
+    "buckling_safety": 1.7703038147871086
+   },
+   "objective": 1.41127
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46146570952821564,
+    "limb_reach": 0.13619798113159415,
+    "reach_taper": 1.1695193957525096,
+    "reach_spread": 0.6268039687065281,
+    "limb_pitch_deg": 7.857469098629721,
+    "pitch_spread_deg": 20.3769293600894,
+    "twig_radius_m": 0.006066172629650245,
+    "pipe_exponent": 2.0444677211704407,
+    "buckling_safety": 1.7717018219582394
+   },
+   "objective": 1.38845
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46246944456621675,
+    "limb_reach": 0.13608511613961455,
+    "reach_taper": 1.1674647636526125,
+    "reach_spread": 0.625571433207162,
+    "limb_pitch_deg": 7.873623959439556,
+    "pitch_spread_deg": 20.413245772743327,
+    "twig_radius_m": 0.006062760667145648,
+    "pipe_exponent": 2.0436330557204134,
+    "buckling_safety": 1.7735174706404702
+   },
+   "objective": 1.38348
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4593682487578584,
+    "limb_reach": 0.13631560235008017,
+    "reach_taper": 1.163647125266162,
+    "reach_spread": 0.6264540329127245,
+    "limb_pitch_deg": 8.005202408668005,
+    "pitch_spread_deg": 20.438649834774882,
+    "twig_radius_m": 0.006077477963479827,
+    "pipe_exponent": 2.045467198200378,
+    "buckling_safety": 1.7696627732149453
+   },
+   "objective": 1.45031
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4611230553993486,
+    "limb_reach": 0.13628084629063889,
+    "reach_taper": 1.1740329582972748,
+    "reach_spread": 0.6283217970659916,
+    "limb_pitch_deg": 7.783894888954315,
+    "pitch_spread_deg": 20.31292821784666,
+    "twig_radius_m": 0.0060657715872818214,
+    "pipe_exponent": 2.045031915915495,
+    "buckling_safety": 1.7704238604694655
+   },
+   "objective": 1.40631
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4613114244663187,
+    "limb_reach": 0.13626616569349764,
+    "reach_taper": 1.165375185073849,
+    "reach_spread": 0.6263963718110381,
+    "limb_pitch_deg": 8.026359800880861,
+    "pitch_spread_deg": 20.425248131926406,
+    "twig_radius_m": 0.0060637432185846225,
+    "pipe_exponent": 2.044064556447381,
+    "buckling_safety": 1.7713050075967844
+   },
+   "objective": 1.39926
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46136197708174476,
+    "limb_reach": 0.13601087337774434,
+    "reach_taper": 1.1677136256132399,
+    "reach_spread": 0.6274660939320581,
+    "limb_pitch_deg": 7.905616095437182,
+    "pitch_spread_deg": 20.381519546596436,
+    "twig_radius_m": 0.0060668024873964084,
+    "pipe_exponent": 2.0446431807195182,
+    "buckling_safety": 1.7704681763157994
+   },
+   "objective": 1.40522
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4621110938323816,
+    "limb_reach": 0.13608423851552337,
+    "reach_taper": 1.165253369438026,
+    "reach_spread": 0.6260611018121701,
+    "limb_pitch_deg": 7.927062365805014,
+    "pitch_spread_deg": 20.328847212019422,
+    "twig_radius_m": 0.006059817681785263,
+    "pipe_exponent": 2.0463594476247353,
+    "buckling_safety": 1.7717704864630912
+   },
+   "objective": 1.44757
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4603355105804703,
+    "limb_reach": 0.13629995855767169,
+    "reach_taper": 1.1712185695001849,
+    "reach_spread": 0.6280653153950833,
+    "limb_pitch_deg": 7.868441331987043,
+    "pitch_spread_deg": 20.38050520747131,
+    "twig_radius_m": 0.006071240449339735,
+    "pipe_exponent": 2.0443862173233476,
+    "buckling_safety": 1.7698770840551332
+   },
+   "objective": 1.40279
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46201792923425267,
+    "limb_reach": 0.13620938058351786,
+    "reach_taper": 1.167855011184916,
+    "reach_spread": 0.6278094236744037,
+    "limb_pitch_deg": 7.842487753773597,
+    "pitch_spread_deg": 20.32106825508043,
+    "twig_radius_m": 0.006079438229594013,
+    "pipe_exponent": 2.0444845905201396,
+    "buckling_safety": 1.769403724081922
+   },
+   "objective": 1.38533
+  },
+  {
+   "habit": {
+    "limbs": 68.0,
+    "crown_base": 0.4609937787774874,
+    "limb_reach": 0.13616983688639445,
+    "reach_taper": 1.1632939981935453,
+    "reach_spread": 0.6265502584352367,
+    "limb_pitch_deg": 7.992947992624721,
+    "pitch_spread_deg": 20.41110515944874,
+    "twig_radius_m": 0.006074462954594424,
+    "pipe_exponent": 2.0447436882412546,
+    "buckling_safety": 1.7700992772610675
+   },
+   "objective": 1.4324
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4610907362438833,
+    "limb_reach": 0.13625309393957777,
+    "reach_taper": 1.1713482182713426,
+    "reach_spread": 0.6278789124083028,
+    "limb_pitch_deg": 7.836158164871918,
+    "pitch_spread_deg": 20.337472453247184,
+    "twig_radius_m": 0.006067944429109973,
+    "pipe_exponent": 2.0449598589969344,
+    "buckling_safety": 1.770342714667366
+   },
+   "objective": 1.40097
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46272665393214363,
+    "limb_reach": 0.1361156136521571,
+    "reach_taper": 1.1655623414941514,
+    "reach_spread": 0.6265663417694801,
+    "limb_pitch_deg": 7.8188502340458115,
+    "pitch_spread_deg": 20.357628388061933,
+    "twig_radius_m": 0.006068421153586582,
+    "pipe_exponent": 2.0442571263748146,
+    "buckling_safety": 1.7717001404362431
+   },
+   "objective": 1.40277
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4613112184650362,
+    "limb_reach": 0.13644709525662177,
+    "reach_taper": 1.1691136745995414,
+    "reach_spread": 0.627154877582747,
+    "limb_pitch_deg": 7.833567866753334,
+    "pitch_spread_deg": 20.332913509661022,
+    "twig_radius_m": 0.006073110961187925,
+    "pipe_exponent": 2.044962109437457,
+    "buckling_safety": 1.770554640467668
+   },
+   "objective": 1.4026
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4617357950575567,
+    "limb_reach": 0.1360966670605924,
+    "reach_taper": 1.1693931842919474,
+    "reach_spread": 0.6279445681155696,
+    "limb_pitch_deg": 8.019951831185658,
+    "pitch_spread_deg": 20.44214416002647,
+    "twig_radius_m": 0.006061295255601189,
+    "pipe_exponent": 2.0431665433127084,
+    "buckling_safety": 1.7742884065832025
+   },
+   "objective": 1.40097
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4620436638828527,
+    "limb_reach": 0.13624229649272415,
+    "reach_taper": 1.1642805560553064,
+    "reach_spread": 0.6273129826375228,
+    "limb_pitch_deg": 7.960036066691366,
+    "pitch_spread_deg": 20.42140496406683,
+    "twig_radius_m": 0.006073621583415496,
+    "pipe_exponent": 2.0449570489868094,
+    "buckling_safety": 1.7702629057915322
+   },
+   "objective": 1.41131
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4611602870153434,
+    "limb_reach": 0.1362163894362447,
+    "reach_taper": 1.1702609561777741,
+    "reach_spread": 0.627438650782911,
+    "limb_pitch_deg": 7.866380402731828,
+    "pitch_spread_deg": 20.35007688253812,
+    "twig_radius_m": 0.0060669260485558775,
+    "pipe_exponent": 2.0443864144956017,
+    "buckling_safety": 1.7714746622935977
+   },
+   "objective": 1.40349
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4617492049270162,
+    "limb_reach": 0.13623366080723098,
+    "reach_taper": 1.1662740227627955,
+    "reach_spread": 0.6273548720193188,
+    "limb_pitch_deg": 7.9288175120381865,
+    "pitch_spread_deg": 20.39762893689059,
+    "twig_radius_m": 0.0060713897384622895,
+    "pipe_exponent": 2.0447668374897403,
+    "buckling_safety": 1.770666824625554
+   },
+   "objective": 1.39993
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46283823673804103,
+    "limb_reach": 0.13606819148389437,
+    "reach_taper": 1.1690547879820679,
+    "reach_spread": 0.6279542766015886,
+    "limb_pitch_deg": 7.878478000393294,
+    "pitch_spread_deg": 20.3955859042876,
+    "twig_radius_m": 0.006064248573728072,
+    "pipe_exponent": 2.0422945202592713,
+    "buckling_safety": 1.771689893512761
+   },
+   "objective": 1.40636
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4609727443030863,
+    "limb_reach": 0.13628491719661578,
+    "reach_taper": 1.1677230691899303,
+    "reach_spread": 0.6271824570282127,
+    "limb_pitch_deg": 7.908671635588547,
+    "pitch_spread_deg": 20.368675040146414,
+    "twig_radius_m": 0.006071277869046114,
+    "pipe_exponent": 2.0454561920798295,
+    "buckling_safety": 1.7707880723353786
+   },
+   "objective": 1.39982
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46298108639352864,
+    "limb_reach": 0.13612238375486777,
+    "reach_taper": 1.1644162813457162,
+    "reach_spread": 0.6266375733702185,
+    "limb_pitch_deg": 7.936818909780179,
+    "pitch_spread_deg": 20.37241941545067,
+    "twig_radius_m": 0.006066636575815074,
+    "pipe_exponent": 2.0446323805739026,
+    "buckling_safety": 1.7724824723899273
+   },
+   "objective": 1.40572
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4609969045337349,
+    "limb_reach": 0.1362555648569707,
+    "reach_taper": 1.169517997461568,
+    "reach_spread": 0.6277083798888671,
+    "limb_pitch_deg": 7.885535726435329,
+    "pitch_spread_deg": 20.378483759466146,
+    "twig_radius_m": 0.00607008948095857,
+    "pipe_exponent": 2.0444477581359863,
+    "buckling_safety": 1.7705284311388318
+   },
+   "objective": 1.38664
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4602439931621737,
+    "limb_reach": 0.1363347189013451,
+    "reach_taper": 1.170863640545233,
+    "reach_spread": 0.6283649546196993,
+    "limb_pitch_deg": 7.999747106199322,
+    "pitch_spread_deg": 20.399467309140878,
+    "twig_radius_m": 0.006069789537042625,
+    "pipe_exponent": 2.0447995978746696,
+    "buckling_safety": 1.7704250741493355
+   },
+   "objective": 1.40307
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46210598873965114,
+    "limb_reach": 0.13617038996445407,
+    "reach_taper": 1.1668876662569219,
+    "reach_spread": 0.6270159949820349,
+    "limb_pitch_deg": 7.864074452084189,
+    "pitch_spread_deg": 20.36808811833167,
+    "twig_radius_m": 0.006068763249450593,
+    "pipe_exponent": 2.0443927442497785,
+    "buckling_safety": 1.771381373864516
+   },
+   "objective": 1.40349
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46224368690023465,
+    "limb_reach": 0.13614724836156622,
+    "reach_taper": 1.1676598874187643,
+    "reach_spread": 0.6266904284407828,
+    "limb_pitch_deg": 7.858055856606576,
+    "pitch_spread_deg": 20.36715701391188,
+    "twig_radius_m": 0.006071099448369831,
+    "pipe_exponent": 2.0440588231202765,
+    "buckling_safety": 1.7714605973611959
+   },
+   "objective": 1.40588
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46173317454997576,
+    "limb_reach": 0.13617034049829263,
+    "reach_taper": 1.1684913805570902,
+    "reach_spread": 0.6266399065480145,
+    "limb_pitch_deg": 7.879579842937446,
+    "pitch_spread_deg": 20.395864766104737,
+    "twig_radius_m": 0.006066425074052109,
+    "pipe_exponent": 2.0440404069282,
+    "buckling_safety": 1.7720229508896508
+   },
+   "objective": 1.38658
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46189043451626766,
+    "limb_reach": 0.1361756409165561,
+    "reach_taper": 1.1664199743632306,
+    "reach_spread": 0.6259839025091001,
+    "limb_pitch_deg": 7.949991880160212,
+    "pitch_spread_deg": 20.419246952334866,
+    "twig_radius_m": 0.006063251942865136,
+    "pipe_exponent": 2.0438488060838975,
+    "buckling_safety": 1.7724112391186275
+   },
+   "objective": 1.42102
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4617210944346516,
+    "limb_reach": 0.13618501666811514,
+    "reach_taper": 1.1675939164212714,
+    "reach_spread": 0.6263769451176874,
+    "limb_pitch_deg": 7.891147797514051,
+    "pitch_spread_deg": 20.390960406444872,
+    "twig_radius_m": 0.006067019268095881,
+    "pipe_exponent": 2.0445446239001215,
+    "buckling_safety": 1.7721527714879244
+   },
+   "objective": 1.42327
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4621093247466165,
+    "limb_reach": 0.13615938847342277,
+    "reach_taper": 1.1668693932077039,
+    "reach_spread": 0.6264631526132404,
+    "limb_pitch_deg": 7.901220735738875,
+    "pitch_spread_deg": 20.40543735481696,
+    "twig_radius_m": 0.006067075202803969,
+    "pipe_exponent": 2.044199946605077,
+    "buckling_safety": 1.7720921476330123
+   },
+   "objective": 1.42243
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4618336391203506,
+    "limb_reach": 0.1361025586864429,
+    "reach_taper": 1.1677647736805157,
+    "reach_spread": 0.6276133097087181,
+    "limb_pitch_deg": 7.905718204849094,
+    "pitch_spread_deg": 20.39092211978471,
+    "twig_radius_m": 0.006066382135300668,
+    "pipe_exponent": 2.0444875874136224,
+    "buckling_safety": 1.7713741257155928
+   },
+   "objective": 1.40303
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46178009040504997,
+    "limb_reach": 0.13616910503959614,
+    "reach_taper": 1.1694064909619775,
+    "reach_spread": 0.6267251728077324,
+    "limb_pitch_deg": 7.854891062155737,
+    "pitch_spread_deg": 20.375359112995255,
+    "twig_radius_m": 0.006065352548127811,
+    "pipe_exponent": 2.044296457358674,
+    "buckling_safety": 1.771930092653918
+   },
+   "objective": 1.38503
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4621026198118867,
+    "limb_reach": 0.13609089160010346,
+    "reach_taper": 1.16842897397228,
+    "reach_spread": 0.6267580006613658,
+    "limb_pitch_deg": 7.94678789531261,
+    "pitch_spread_deg": 20.427694966384898,
+    "twig_radius_m": 0.006062027961373419,
+    "pipe_exponent": 2.043399799516561,
+    "buckling_safety": 1.7739029386118363
+   },
+   "objective": 1.38587
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4618903315156264,
+    "limb_reach": 0.13626610569811817,
+    "reach_taper": 1.168289219126077,
+    "reach_spread": 0.6263631553949545,
+    "limb_pitch_deg": 7.8535959130964486,
+    "pitch_spread_deg": 20.373079641202175,
+    "twig_radius_m": 0.006067935814166787,
+    "pipe_exponent": 2.044297582578935,
+    "buckling_safety": 1.7720360555540693
+   },
+   "objective": 1.42104
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46259804924918024,
+    "limb_reach": 0.13610036489588584,
+    "reach_taper": 1.1665135525733819,
+    "reach_spread": 0.626068887488321,
+    "limb_pitch_deg": 7.8462370967426835,
+    "pitch_spread_deg": 20.38543708040263,
+    "twig_radius_m": 0.006065590910366115,
+    "pipe_exponent": 2.043945091047614,
+    "buckling_safety": 1.7726088055383564
+   },
+   "objective": 1.40259
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46240906464162945,
+    "limb_reach": 0.1361083353938046,
+    "reach_taper": 1.1678677654814553,
+    "reach_spread": 0.626598524758191,
+    "limb_pitch_deg": 7.882792691893805,
+    "pitch_spread_deg": 20.399728549691414,
+    "twig_radius_m": 0.0060645610728184175,
+    "pipe_exponent": 2.0434968873745327,
+    "buckling_safety": 1.7725185132554215
+   },
+   "objective": 1.3857
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4620807823086672,
+    "limb_reach": 0.13612375297257331,
+    "reach_taper": 1.168791963149773,
+    "reach_spread": 0.626539391691628,
+    "limb_pitch_deg": 7.869034144899963,
+    "pitch_spread_deg": 20.384109840294222,
+    "twig_radius_m": 0.00606400231211322,
+    "pipe_exponent": 2.0437009528234684,
+    "buckling_safety": 1.7726644102348152
+   },
+   "objective": 1.386
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4623378656982654,
+    "limb_reach": 0.13598856520276897,
+    "reach_taper": 1.1674726860361393,
+    "reach_spread": 0.6266746361692488,
+    "limb_pitch_deg": 7.9197466139030865,
+    "pitch_spread_deg": 20.41867359372741,
+    "twig_radius_m": 0.0060623550003396885,
+    "pipe_exponent": 2.0434839908985167,
+    "buckling_safety": 1.7728461732499081
+   },
+   "objective": 1.38417
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46242724893402365,
+    "limb_reach": 0.13604161484157362,
+    "reach_taper": 1.1695524731335671,
+    "reach_spread": 0.6271920357871328,
+    "limb_pitch_deg": 7.817301593587906,
+    "pitch_spread_deg": 20.372391610873233,
+    "twig_radius_m": 0.006066859483136249,
+    "pipe_exponent": 2.0438598043564786,
+    "buckling_safety": 1.7725579765116057
+   },
+   "objective": 1.39971
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4621107089568144,
+    "limb_reach": 0.13604888069256507,
+    "reach_taper": 1.1686910772209944,
+    "reach_spread": 0.62658583132472,
+    "limb_pitch_deg": 7.901086764537794,
+    "pitch_spread_deg": 20.425528468688494,
+    "twig_radius_m": 0.006058163984584838,
+    "pipe_exponent": 2.0436099835673396,
+    "buckling_safety": 1.7737280940991198
+   },
+   "objective": 1.38212
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46204421998510425,
+    "limb_reach": 0.1359996968580645,
+    "reach_taper": 1.1692066721221095,
+    "reach_spread": 0.6265335327666884,
+    "limb_pitch_deg": 7.922602218503407,
+    "pitch_spread_deg": 20.4547141960768,
+    "twig_radius_m": 0.006051696252692342,
+    "pipe_exponent": 2.043385563790871,
+    "buckling_safety": 1.774861842468082
+   },
+   "objective": 1.39603
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46257617070399126,
+    "limb_reach": 0.1360828347689128,
+    "reach_taper": 1.1687714516673386,
+    "reach_spread": 0.6254574543799851,
+    "limb_pitch_deg": 7.852498128233023,
+    "pitch_spread_deg": 20.40868463259642,
+    "twig_radius_m": 0.006061237667510834,
+    "pipe_exponent": 2.0430056985047376,
+    "buckling_safety": 1.7742853594214276
+   },
+   "objective": 1.39649
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46180738486612394,
+    "limb_reach": 0.13608152253407524,
+    "reach_taper": 1.1704742525932632,
+    "reach_spread": 0.6268795899787153,
+    "limb_pitch_deg": 7.91323144263751,
+    "pitch_spread_deg": 20.418819182417252,
+    "twig_radius_m": 0.006061158243874331,
+    "pipe_exponent": 2.04336031636217,
+    "buckling_safety": 1.7733859903752784
+   },
+   "objective": 1.39732
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4618542123677005,
+    "limb_reach": 0.13614825412688772,
+    "reach_taper": 1.1676196879250174,
+    "reach_spread": 0.6256939525182197,
+    "limb_pitch_deg": 7.961352915602205,
+    "pitch_spread_deg": 20.44115016625546,
+    "twig_radius_m": 0.006058749423251814,
+    "pipe_exponent": 2.0433457054544446,
+    "buckling_safety": 1.773602422174764
+   },
+   "objective": 1.40086
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622839897924429,
+    "limb_reach": 0.13606827466290214,
+    "reach_taper": 1.1690692768314297,
+    "reach_spread": 0.6268175149699046,
+    "limb_pitch_deg": 7.853314424091479,
+    "pitch_spread_deg": 20.38958124971879,
+    "twig_radius_m": 0.006064831968165141,
+    "pipe_exponent": 2.0437312796309697,
+    "buckling_safety": 1.7728190879273953
+   },
+   "objective": 1.401
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46229007676151557,
+    "limb_reach": 0.1360669984160898,
+    "reach_taper": 1.1680779204368035,
+    "reach_spread": 0.6260786322659411,
+    "limb_pitch_deg": 7.887355361988682,
+    "pitch_spread_deg": 20.41938712071591,
+    "twig_radius_m": 0.006060462325865243,
+    "pipe_exponent": 2.0436215196438767,
+    "buckling_safety": 1.7736227823697948
+   },
+   "objective": 1.38572
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46222428732753984,
+    "limb_reach": 0.13601872294766704,
+    "reach_taper": 1.1680818816285667,
+    "reach_spread": 0.6266302337469845,
+    "limb_pitch_deg": 7.91041668922044,
+    "pitch_spread_deg": 20.42210103120795,
+    "twig_radius_m": 0.006060259492462264,
+    "pipe_exponent": 2.0435469872329284,
+    "buckling_safety": 1.773287133674514
+   },
+   "objective": 1.38376
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4619453996809322,
+    "limb_reach": 0.1361089928660806,
+    "reach_taper": 1.169048784091486,
+    "reach_spread": 0.6266555020662262,
+    "limb_pitch_deg": 7.877988913346769,
+    "pitch_spread_deg": 20.400443790841873,
+    "twig_radius_m": 0.006061758266356325,
+    "pipe_exponent": 2.043953220463007,
+    "buckling_safety": 1.7728290933765192
+   },
+   "objective": 1.38365
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622598867992219,
+    "limb_reach": 0.13607860804318483,
+    "reach_taper": 1.1682794213512249,
+    "reach_spread": 0.6265921780414555,
+    "limb_pitch_deg": 7.891939728215796,
+    "pitch_spread_deg": 20.412628509189954,
+    "twig_radius_m": 0.0060613625287016274,
+    "pipe_exponent": 2.043553435470936,
+    "buckling_safety": 1.7731233036772704
+   },
+   "objective": 1.38666
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46210666438435055,
+    "limb_reach": 0.13606988614633425,
+    "reach_taper": 1.168560025596637,
+    "reach_spread": 0.6266719159930428,
+    "limb_pitch_deg": 7.923937329925202,
+    "pitch_spread_deg": 20.426611717536698,
+    "twig_radius_m": 0.006060095972979128,
+    "pipe_exponent": 2.04350489154195,
+    "buckling_safety": 1.7738155163554779
+   },
+   "objective": 1.38592
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4620957456327408,
+    "limb_reach": 0.1360863168325692,
+    "reach_taper": 1.1687415201853837,
+    "reach_spread": 0.6265626115081739,
+    "limb_pitch_deg": 7.885060454718882,
+    "pitch_spread_deg": 20.404819154491356,
+    "twig_radius_m": 0.0060610831483490285,
+    "pipe_exponent": 2.043655468195404,
+    "buckling_safety": 1.7731962521669677
+   },
+   "objective": 1.38593
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46192194175339507,
+    "limb_reach": 0.13610961059542886,
+    "reach_taper": 1.1685912288890423,
+    "reach_spread": 0.6266128689363673,
+    "limb_pitch_deg": 7.89033330373762,
+    "pitch_spread_deg": 20.410696617396614,
+    "twig_radius_m": 0.006062294529318474,
+    "pipe_exponent": 2.04382519524777,
+    "buckling_safety": 1.772875522494385
+   },
+   "objective": 1.38518
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4623434398304028,
+    "limb_reach": 0.13606585773073893,
+    "reach_taper": 1.1687312644441663,
+    "reach_spread": 0.6260216428523526,
+    "limb_pitch_deg": 7.876792446385416,
+    "pitch_spread_deg": 20.41710655064246,
+    "twig_radius_m": 0.0060597008260478355,
+    "pipe_exponent": 2.0433078410360386,
+    "buckling_safety": 1.7740067267602737
+   },
+   "objective": 1.39887
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46195904691146916,
+    "limb_reach": 0.13606520161332014,
+    "reach_taper": 1.169582664907129,
+    "reach_spread": 0.6267327106517175,
+    "limb_pitch_deg": 7.907159103587652,
+    "pitch_spread_deg": 20.42217382555287,
+    "twig_radius_m": 0.006059661114229584,
+    "pipe_exponent": 2.043485149964755,
+    "buckling_safety": 1.773557042237199
+   },
+   "objective": 1.39675
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622689789454191,
+    "limb_reach": 0.13604524776706933,
+    "reach_taper": 1.1691217751772807,
+    "reach_spread": 0.6268889335559265,
+    "limb_pitch_deg": 7.859194179062847,
+    "pitch_spread_deg": 20.39896003978086,
+    "twig_radius_m": 0.006062511733860543,
+    "pipe_exponent": 2.043734893961909,
+    "buckling_safety": 1.7731430353053628
+   },
+   "objective": 1.39976
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46198246066225745,
+    "limb_reach": 0.1360985674097264,
+    "reach_taper": 1.1681553825730058,
+    "reach_spread": 0.6261398919214698,
+    "limb_pitch_deg": 7.93121984007,
+    "pitch_spread_deg": 20.433339317471972,
+    "twig_radius_m": 0.006058456703918327,
+    "pipe_exponent": 2.0434778445108917,
+    "buckling_safety": 1.7736652581369414
+   },
+   "objective": 1.38354
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46183580394364454,
+    "limb_reach": 0.13608449938185432,
+    "reach_taper": 1.168430716931888,
+    "reach_spread": 0.6270308324388669,
+    "limb_pitch_deg": 7.924507051484369,
+    "pitch_spread_deg": 20.41843935997629,
+    "twig_radius_m": 0.00606101878730513,
+    "pipe_exponent": 2.0439388981317332,
+    "buckling_safety": 1.772733272957364
+   },
+   "objective": 1.40187
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622165308587133,
+    "limb_reach": 0.13607051814351775,
+    "reach_taper": 1.1686561275660967,
+    "reach_spread": 0.6262739402489812,
+    "limb_pitch_deg": 7.888721097660152,
+    "pitch_spread_deg": 20.417439752975916,
+    "twig_radius_m": 0.00606003031636216,
+    "pipe_exponent": 2.043465605309962,
+    "buckling_safety": 1.7736883633095464
+   },
+   "objective": 1.38292
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622716936520269,
+    "limb_reach": 0.13608621880531258,
+    "reach_taper": 1.167394009000719,
+    "reach_spread": 0.6262280105589547,
+    "limb_pitch_deg": 7.890452793096628,
+    "pitch_spread_deg": 20.412425270550475,
+    "twig_radius_m": 0.0060611323395499,
+    "pipe_exponent": 2.043757680272058,
+    "buckling_safety": 1.7732092216949082
+   },
+   "objective": 1.38567
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46197321513483514,
+    "limb_reach": 0.13607433452787346,
+    "reach_taper": 1.1685201700865218,
+    "reach_spread": 0.6262957096727165,
+    "limb_pitch_deg": 7.9053747814446425,
+    "pitch_spread_deg": 20.421929939185507,
+    "twig_radius_m": 0.006059384887247512,
+    "pipe_exponent": 2.0437302437261016,
+    "buckling_safety": 1.7736601438583648
+   },
+   "objective": 1.38301
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4621128502017353,
+    "limb_reach": 0.13606422927754996,
+    "reach_taper": 1.1680138012325911,
+    "reach_spread": 0.626271895838907,
+    "limb_pitch_deg": 7.916316920286711,
+    "pitch_spread_deg": 20.43316145082293,
+    "twig_radius_m": 0.006059324615379806,
+    "pipe_exponent": 2.043643166107773,
+    "buckling_safety": 1.7736799737069462
+   },
+   "objective": 1.38446
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46210316861360257,
+    "limb_reach": 0.13607952859002806,
+    "reach_taper": 1.1680860509485282,
+    "reach_spread": 0.6260825873232106,
+    "limb_pitch_deg": 7.875915963152686,
+    "pitch_spread_deg": 20.41267883443484,
+    "twig_radius_m": 0.0060601575192298415,
+    "pipe_exponent": 2.0438213976743915,
+    "buckling_safety": 1.7730336009887298
+   },
+   "objective": 1.38499
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.461882374606855,
+    "limb_reach": 0.13608492235506015,
+    "reach_taper": 1.168569782210707,
+    "reach_spread": 0.6266766620617665,
+    "limb_pitch_deg": 7.910210051322004,
+    "pitch_spread_deg": 20.418561773999407,
+    "twig_radius_m": 0.0060597302050166444,
+    "pipe_exponent": 2.043744745178568,
+    "buckling_safety": 1.7731084986981993
+   },
+   "objective": 1.38396
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46182289390730924,
+    "limb_reach": 0.13606544267578685,
+    "reach_taper": 1.1694888482887889,
+    "reach_spread": 0.6266170140693152,
+    "limb_pitch_deg": 7.91106407185913,
+    "pitch_spread_deg": 20.42675092485463,
+    "twig_radius_m": 0.006058779764425339,
+    "pipe_exponent": 2.0436059975316883,
+    "buckling_safety": 1.7735019147737443
+   },
+   "objective": 1.39584
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4621594937158474,
+    "limb_reach": 0.13608102477293116,
+    "reach_taper": 1.1679177188227365,
+    "reach_spread": 0.6263252614365449,
+    "limb_pitch_deg": 7.895605612787257,
+    "pitch_spread_deg": 20.416006684126515,
+    "twig_radius_m": 0.00606054419576876,
+    "pipe_exponent": 2.0437197595869656,
+    "buckling_safety": 1.773282394964617
+   },
+   "objective": 1.38547
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46193509384348863,
+    "limb_reach": 0.1360706367081683,
+    "reach_taper": 1.1689651384667714,
+    "reach_spread": 0.6265197631917251,
+    "limb_pitch_deg": 7.905911252168508,
+    "pitch_spread_deg": 20.42316951127859,
+    "twig_radius_m": 0.006059367908206479,
+    "pipe_exponent": 2.0436439182167807,
+    "buckling_safety": 1.7734287415040355
+   },
+   "objective": 1.39545
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4621033937477578,
+    "limb_reach": 0.13607842775674045,
+    "reach_taper": 1.1681795737337453,
+    "reach_spread": 0.6263738868753399,
+    "limb_pitch_deg": 7.898182022632568,
+    "pitch_spread_deg": 20.417797390914533,
+    "twig_radius_m": 0.0060602501238781895,
+    "pipe_exponent": 2.0437007992444194,
+    "buckling_safety": 1.7733189815994717
+   },
+   "objective": 1.38532
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4619911938115784,
+    "limb_reach": 0.136073233724359,
+    "reach_taper": 1.1687032835557627,
+    "reach_spread": 0.6264711377529301,
+    "limb_pitch_deg": 7.90333484232319,
+    "pitch_spread_deg": 20.421378804490573,
+    "twig_radius_m": 0.0060596619800970496,
+    "pipe_exponent": 2.043662878559327,
+    "buckling_safety": 1.773392154869181
+   },
+   "objective": 1.38319
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46218649621757757,
+    "limb_reach": 0.13603477551145665,
+    "reach_taper": 1.1683140393338096,
+    "reach_spread": 0.6262038094552154,
+    "limb_pitch_deg": 7.913783868935269,
+    "pitch_spread_deg": 20.430616015427283,
+    "twig_radius_m": 0.00605709106481248,
+    "pipe_exponent": 2.043506019218288,
+    "buckling_safety": 1.7739389404492263
+   },
+   "objective": 1.38151
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46231877344966865,
+    "limb_reach": 0.13599735796947054,
+    "reach_taper": 1.1681754445561936,
+    "reach_spread": 0.6259992797146396,
+    "limb_pitch_deg": 7.9255091515340865,
+    "pitch_spread_deg": 20.440575714442613,
+    "twig_radius_m": 0.006054489332559483,
+    "pipe_exponent": 2.043346431203547,
+    "buckling_safety": 1.7744706494266467
+   },
+   "objective": 1.38136
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46204839032458334,
+    "limb_reach": 0.13604842339274595,
+    "reach_taper": 1.1688370959958565,
+    "reach_spread": 0.6267174295466577,
+    "limb_pitch_deg": 7.938119847196482,
+    "pitch_spread_deg": 20.4342131743906,
+    "twig_radius_m": 0.006058094437567038,
+    "pipe_exponent": 2.043414823497498,
+    "buckling_safety": 1.7740682716424656
+   },
+   "objective": 1.38292
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4620258167610203,
+    "limb_reach": 0.13606056152826326,
+    "reach_taper": 1.1690740046644477,
+    "reach_spread": 0.6266172277725115,
+    "limb_pitch_deg": 7.90207947544441,
+    "pitch_spread_deg": 20.413940902716046,
+    "twig_radius_m": 0.00605868130585452,
+    "pipe_exponent": 2.043547386542061,
+    "buckling_safety": 1.7734995585113538
+   },
+   "objective": 1.39704
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4620910918415566,
+    "limb_reach": 0.13606331234022828,
+    "reach_taper": 1.1682788520905554,
+    "reach_spread": 0.6263582288223081,
+    "limb_pitch_deg": 7.912757559076134,
+    "pitch_spread_deg": 20.428356313796208,
+    "twig_radius_m": 0.006059163787998484,
+    "pipe_exponent": 2.0436192212163453,
+    "buckling_safety": 1.7736348699080482
+   },
+   "objective": 1.38404
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4620475751211991,
+    "limb_reach": 0.13606147846558495,
+    "reach_taper": 1.1688089538064834,
+    "reach_spread": 0.6265308947891104,
+    "limb_pitch_deg": 7.90563883665498,
+    "pitch_spread_deg": 20.418746039742768,
+    "twig_radius_m": 0.006058842133235842,
+    "pipe_exponent": 2.043571331433489,
+    "buckling_safety": 1.7735446623102518
+   },
+   "objective": 1.38232
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46228933245876946,
+    "limb_reach": 0.13603517967285808,
+    "reach_taper": 1.1685658580054867,
+    "reach_spread": 0.6261833080951207,
+    "limb_pitch_deg": 7.907272101475705,
+    "pitch_spread_deg": 20.428577432688236,
+    "twig_radius_m": 0.006058098101861523,
+    "pipe_exponent": 2.04341112472225,
+    "buckling_safety": 1.774158266242511
+   },
+   "objective": 1.38121
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46249281138472664,
+    "limb_reach": 0.13601030833175703,
+    "reach_taper": 1.1685638959028766,
+    "reach_spread": 0.6259366311117976,
+    "limb_pitch_deg": 7.905803126552563,
+    "pitch_spread_deg": 20.433585262032643,
+    "twig_radius_m": 0.0060572820502839625,
+    "pipe_exponent": 2.0432443144940913,
+    "buckling_safety": 1.7746831500146665
+   },
+   "objective": 1.39473
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4619604287643304,
+    "limb_reach": 0.13610467042528934,
+    "reach_taper": 1.169150553863011,
+    "reach_spread": 0.6261403512795299,
+    "limb_pitch_deg": 7.906436546028317,
+    "pitch_spread_deg": 20.426333455775755,
+    "twig_radius_m": 0.006057136536295755,
+    "pipe_exponent": 2.0435817101657547,
+    "buckling_safety": 1.7741538577797948
+   },
+   "objective": 1.39553
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4621583226867375,
+    "limb_reach": 0.1360402098170726,
+    "reach_taper": 1.1683490496871778,
+    "reach_spread": 0.6265077631301208,
+    "limb_pitch_deg": 7.909421653422413,
+    "pitch_spread_deg": 20.4231591373499,
+    "twig_radius_m": 0.006059478753420637,
+    "pipe_exponent": 2.043555667966135,
+    "buckling_safety": 1.7735038147008342
+   },
+   "objective": 1.38298
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622819010120991,
+    "limb_reach": 0.13600064389707417,
+    "reach_taper": 1.1680437045192302,
+    "reach_spread": 0.6260855351730671,
+    "limb_pitch_deg": 7.945150869917114,
+    "pitch_spread_deg": 20.45253376544344,
+    "twig_radius_m": 0.006055181859814558,
+    "pipe_exponent": 2.0430959664363013,
+    "buckling_safety": 1.774746842342653
+   },
+   "objective": 1.37991
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.46245015167768255,
+    "limb_reach": 0.13594646941257094,
+    "reach_taper": 1.1675411647331022,
+    "reach_spread": 0.6258005517264874,
+    "limb_pitch_deg": 7.97873184820228,
+    "pitch_spread_deg": 20.478578752744216,
+    "twig_radius_m": 0.0060518936565436745,
+    "pipe_exponent": 2.0426673394229486,
+    "buckling_safety": 1.7757057168257204
+   },
+   "objective": 1.3776
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4623383782338589,
+    "limb_reach": 0.1359806497539973,
+    "reach_taper": 1.1688142624697297,
+    "reach_spread": 0.6265332772788272,
+    "limb_pitch_deg": 7.90142234482034,
+    "pitch_spread_deg": 20.428686125867795,
+    "twig_radius_m": 0.006057170812777624,
+    "pipe_exponent": 2.043409241370828,
+    "buckling_safety": 1.774318769319986
+   },
+   "objective": 1.39674
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4620714400551579,
+    "limb_reach": 0.13606908799579412,
+    "reach_taper": 1.1683201025471868,
+    "reach_spread": 0.6262382382608092,
+    "limb_pitch_deg": 7.9237704662575865,
+    "pitch_spread_deg": 20.43217601957093,
+    "twig_radius_m": 0.006058135231133151,
+    "pipe_exponent": 2.043460693725876,
+    "buckling_safety": 1.7738286359327025
+   },
+   "objective": 1.38433
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.462369742068226,
+    "limb_reach": 0.13599082454271452,
+    "reach_taper": 1.1680535113692945,
+    "reach_spread": 0.625991929910804,
+    "limb_pitch_deg": 7.943001974838992,
+    "pitch_spread_deg": 20.453578092716224,
+    "twig_radius_m": 0.006054995879202598,
+    "pipe_exponent": 2.0430392320725996,
+    "buckling_safety": 1.7749319915341157
+   },
+   "objective": 1.38048
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4623844625636756,
+    "limb_reach": 0.13597191369102074,
+    "reach_taper": 1.167858304644648,
+    "reach_spread": 0.6258999157205635,
+    "limb_pitch_deg": 7.952120499868187,
+    "pitch_spread_deg": 20.459577233593414,
+    "twig_radius_m": 0.006053191494551579,
+    "pipe_exponent": 2.043006885313248,
+    "buckling_safety": 1.7750881831261838
+   },
+   "objective": 1.38057
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622804303172485,
+    "limb_reach": 0.135997675052568,
+    "reach_taper": 1.1681161209770483,
+    "reach_spread": 0.6261931915256037,
+    "limb_pitch_deg": 7.9399093063700334,
+    "pitch_spread_deg": 20.452053610716355,
+    "twig_radius_m": 0.006055028820564256,
+    "pipe_exponent": 2.0431386614951443,
+    "buckling_safety": 1.77471690546242
+   },
+   "objective": 1.3802
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4622488633994408,
+    "limb_reach": 0.13600397393907793,
+    "reach_taper": 1.1681750592697928,
+    "reach_spread": 0.6261657232577988,
+    "limb_pitch_deg": 7.94218534242863,
+    "pitch_spread_deg": 20.448662396243492,
+    "twig_radius_m": 0.0060553678948897585,
+    "pipe_exponent": 2.043119335428219,
+    "buckling_safety": 1.774625189567986
+   },
+   "objective": 1.37979
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.4623333412681979,
+    "limb_reach": 0.13600849377804436,
+    "reach_taper": 1.1680986461495995,
+    "reach_spread": 0.6260372459877344,
+    "limb_pitch_deg": 7.93372647293122,
+    "pitch_spread_deg": 20.448009252860068,
+    "twig_radius_m": 0.006055961986452917,
+    "pipe_exponent": 2.0430664723664553,
+    "buckling_safety": 1.774697040067633
+   },
+   "objective": 1.3816
+  },
+  {
+   "habit": {
+    "limbs": 69.0,
+    "crown_base": 0.462249271001133,
+    "limb_reach": 0.13599744640265843,
+    "reach_taper": 1.1681891303644794,
+    "reach_spread": 0.6262589906365725,
+    "limb_pitch_deg": 7.958425847699381,
+    "pitch_spread_deg": 20.45639596356741,
+    "twig_radius_m": 0.006054994047055356,
+    "pipe_exponent": 2.043041081460223,
+    "buckling_safety": 1.7748869942340928
+   },
+   "objective": 1.3792
+  }
+ ]
+}

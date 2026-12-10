@@ -5,9 +5,18 @@
 //!
 //! Pure Rust, zero external C/C++ dependencies, bit-exact deterministic across native & `wasm32`.
 
-use crate::{encode_rcsi_instances, encode_rgba_png, PrebakedTerrainPbr};
+use crate::{
+    encode_rcsi_instances, encode_rgba_png, height_lerp_pbr, tint_pbr_albedo, PbrMaterialLibrary,
+    PbrMaterialSlot, PbrSample, PrebakedTerrainPbr,
+};
 use glam::{Vec2, Vec3};
-use rootcause_atmo::{WeatherPreset, WorldWeather};
+use std::f32::consts::PI;
+use std::sync::Arc;
+use rootcause_atmo::{
+    aces_filmic, albedo_to_linear, apply_hdr_bloom, decode_display, film_grain_delta,
+    sky_edge_pixels, AerialPerspective, BloomParams, SkyState, SurfaceLighting, WeatherPreset,
+    WorldWeather, DEFAULT_FILM_GRAIN, SKY_AA_OFFSETS, SUN_ANGULAR_RADIUS,
+};
 use rootcause_core::{
     fbm3, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
     TextureImage, Vertex,
@@ -435,6 +444,7 @@ pub struct GeneratedBiomeWorld {
     pub instances: Vec<EcoInstance>,
     pub eco_summary: EcosystemSummary,
     pub pbr: PrebakedTerrainPbr,
+    pub pbr_materials: Arc<PbrMaterialLibrary>,
     pub mesh: FloraMesh,
     pub rcsi_bytes: Vec<u8>,
     pub rcsi_species: Vec<String>,
@@ -449,10 +459,26 @@ pub struct BiomeWorldParams {
     pub weather_preset: WeatherPreset,
     pub wind_mps_override: Option<f32>,
     pub snow_load_override: Option<f32>,
+    /// Solar elevation in degrees (`-12..=89`); negative values give twilight.
+    pub sun_elev_override: Option<f32>,
+    /// Solar azimuth in degrees.
+    pub sun_az_override: Option<f32>,
+    /// Low cloud cover (`0..=1`).
+    pub cloud_cover_override: Option<f32>,
+    /// Mid-level altocumulus cover (`0..=1`).
+    pub mid_cover_override: Option<f32>,
+    /// High cirrus cover (`0..=1`).
+    pub high_cover_override: Option<f32>,
+    /// Aerosol amount (`1` = standard clear day).
+    pub haze_override: Option<f32>,
+    /// Scene time in seconds: clouds drift and evolve.
+    pub time_s: f32,
     pub grid_size: usize,
     pub tex_res: u32,
     pub density: f32,
     pub road_override: Option<bool>,
+    /// Optional override directory for scanned CC0 PBR material packs (`<dir>/<slot>/*.png`).
+    pub pbr_dir: Option<String>,
     pub seed: u64,
 }
 
@@ -464,10 +490,18 @@ impl Default for BiomeWorldParams {
             weather_preset: WeatherPreset::Fair,
             wind_mps_override: None,
             snow_load_override: None,
+            sun_elev_override: None,
+            sun_az_override: None,
+            cloud_cover_override: None,
+            mid_cover_override: None,
+            high_cover_override: None,
+            haze_override: None,
+            time_s: 0.0,
             grid_size: 129,
             tex_res: 512,
             density: 1.0,
             road_override: None,
+            pbr_dir: None,
             seed: 42,
         }
     }
@@ -604,6 +638,70 @@ fn eval_biome_base_height(
             let pen = (1.0 - smoothstep(0.05, 0.28, (nx - 0.06 * (ny * 2.0).sin()).abs())) * 0.28;
             let raw = (island_n * 0.74 + fine_n * 0.26 + pen).clamp(0.0, 1.25);
             raw * profile.relief_m
+        }
+        WwfBiome::CoastalHeadland => {
+            // Sweeping dry-grass foreground headland with rolling coastal hills, craggy basalt
+            // sea cliffs plunging into a foaming rocky cove, and a misty ridged cape on the left horizon.
+            let smin = |a: f32, b: f32, k: f32| -> f32 {
+                let h = (0.5 + 0.5 * (b - a) / k).clamp(0.0, 1.0);
+                lerp(b, a, h) - k * h * (1.0 - h)
+            };
+            let seabed = 2.0 + fbm2(wx * 0.0020, wy * 0.0020, 2, s_biome ^ 0x5EA1) * 4.5;
+            let w1x = (fbm2(wx * 0.0022 + 3.1, wy * 0.0022 - 1.7, 3, s_biome ^ 0xC0A1) - 0.5) * 145.0;
+            let w1y = (fbm2(wx * 0.0022 - 5.2, wy * 0.0022 + 2.9, 3, s_biome ^ 0xC0A3) - 0.5) * 145.0;
+            let w2x = (fbm2(wx * 0.011 + 1.3, wy * 0.011 - 2.7, 2, s_biome ^ 0xC0A2) - 0.5) * 34.0;
+            let w2y = (fbm2(wx * 0.011 - 3.9, wy * 0.011 + 1.1, 2, s_biome ^ 0xC0A4) - 0.5) * 34.0;
+            let cx = wx + w1x + w2x;
+            let cy = wy + w1y + w2y;
+
+            // Smooth-unioned headland massif + forward rocky promontory (no hard ellipse seam).
+            let d_main = ((cx + 310.0) / 420.0).hypot((cy + 340.0) / 420.0);
+            let d_point = ((cx - 10.0) / 170.0).hypot((cy + 30.0) / 185.0);
+            let d_head = smin(d_main, d_point, 0.30);
+
+            let shoal = (1.0 - smoothstep(0.92, 1.42, d_head)) * 18.2;
+            let cliff_wall = 1.0 - smoothstep(0.84, 1.04, d_head);
+            let slope_roll = 1.0 - smoothstep(0.16, 0.96, d_head);
+            let head_h = if cliff_wall > 1e-4 || slope_roll > 1e-4 {
+                let hill_ridge = ridged_fbm(
+                    Vec3::new(wx * 0.0026, wy * 0.0026, 2.3),
+                    4,
+                    s_biome ^ 0x67A5,
+                );
+                let turf_undul = fbm2(wx * 0.0075, wy * 0.0075, 3, s_biome ^ 0x67A6);
+                let cliff_band = smoothstep(0.76, 0.95, d_head) * (1.0 - smoothstep(0.95, 1.12, d_head));
+                let crags = if cliff_band > 1e-3 {
+                    (ridged_fbm(Vec3::new(wx * 0.022, wy * 0.022, 7.1), 3, s_biome ^ 0xC4A6) - 0.30)
+                        .max(0.0)
+                        * cliff_band
+                        * 16.0
+                } else {
+                    0.0
+                };
+                cliff_wall * (19.0 + turf_undul * 10.0)
+                    + slope_roll * (16.0 + hill_ridge * 46.0)
+                    + crags
+            } else {
+                0.0
+            };
+
+            // Distant ridged coastal cape across the left horizon (~1.0–1.7 km away).
+            let d_cape = ((cx + 660.0) / 560.0).hypot((cy - 1060.0) / 290.0);
+            let cape_shoal = (1.0 - smoothstep(0.94, 1.28, d_cape)) * 16.0;
+            let cape_wall = 1.0 - smoothstep(0.76, 1.05, d_cape);
+            let cape_h = if cape_wall > 1e-4 {
+                let cape_ridge = ridged_fbm(
+                    Vec3::new(wx * 0.0024, wy * 0.0024, 4.7),
+                    4,
+                    s_biome ^ 0xCA9E,
+                );
+                let cape_roll = 1.0 - smoothstep(0.0, 0.94, d_cape);
+                cape_wall * 16.0 + cape_roll * (18.0 + cape_ridge * 64.0)
+            } else {
+                0.0
+            };
+
+            seabed + shoal.max(cape_shoal) + head_h.max(cape_h)
         }
     }
 }
@@ -811,7 +909,7 @@ fn eval_aerial_canopy_relief(
             [0.18, 0.35, 0.12],
             [0.32, 0.48, 0.17],
         ),
-        WwfBiome::MontaneGrassland | WwfBiome::Tundra => {
+        WwfBiome::MontaneGrassland | WwfBiome::Tundra | WwfBiome::CoastalHeadland => {
             return (0.0, [0.0; 3], 0.0, [0.0, 0.0]);
         }
         WwfBiome::Mediterranean => (
@@ -924,6 +1022,61 @@ fn eval_aerial_canopy_relief(
 // Coherent Biome Ground, Road & `directed-desert` Sand Material Evaluator
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Evaluated textured PBR biome ground/cliff/road/snow surface sample.
+#[derive(Debug, Clone, Copy)]
+struct BiomeSurfaceSample {
+    albedo_srgb: [f32; 3],
+    normal_world: Vec3,
+    roughness: f32,
+    micro_ao: f32,
+    snow_amt: f32,
+    glint_mask: f32,
+    brink_plume: f32,
+}
+
+/// Map each WWF biome to its primary ground and cliff PBR slots plus chromatic transfer strengths.
+#[inline]
+const fn biome_pbr_slots(biome: WwfBiome) -> (PbrMaterialSlot, PbrMaterialSlot, f32, f32) {
+    match biome {
+        WwfBiome::CoastalHeadland => (
+            PbrMaterialSlot::CoastalDryGrass,
+            PbrMaterialSlot::AlpineGranite,
+            0.55,
+            0.86,
+        ),
+        WwfBiome::TemperateGrassland | WwfBiome::MontaneGrassland | WwfBiome::FloodedGrassland => (
+            PbrMaterialSlot::MeadowGrass,
+            PbrMaterialSlot::AlpineGranite,
+            0.50,
+            0.38,
+        ),
+        WwfBiome::Savanna | WwfBiome::Mediterranean | WwfBiome::Tundra => (
+            PbrMaterialSlot::CoastalDryGrass,
+            PbrMaterialSlot::AlpineGranite,
+            0.55,
+            0.40,
+        ),
+        WwfBiome::Desert => (
+            PbrMaterialSlot::DesertSand,
+            PbrMaterialSlot::AlpineGranite,
+            0.68,
+            0.42,
+        ),
+        WwfBiome::TemperateBroadleaf
+        | WwfBiome::TemperateConifer
+        | WwfBiome::BorealTaiga
+        | WwfBiome::TropicalMoist
+        | WwfBiome::TropicalDry
+        | WwfBiome::TropicalConifer
+        | WwfBiome::Mangroves => (
+            PbrMaterialSlot::ForestFloor,
+            PbrMaterialSlot::AlpineGranite,
+            0.52,
+            0.38,
+        ),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn eval_biome_surface_rgb_rough(
@@ -931,37 +1084,42 @@ fn eval_biome_surface_rgb_rough(
     desert_erg: Option<&DirectedDesertErg>,
     highway: &BiomeHighway,
     weather: &WorldWeather,
+    pbr: &PbrMaterialLibrary,
     wx: f32,
     wy: f32,
     wz: f32,
+    world_normal: Vec3,
     dist_m: f32,
+    footprint_m: f32,
     slope_rad: f32,
     water_z: Option<f32>,
     height_norm: f32,
     seed: u64,
-) -> ([f32; 3], f32, f32, [f32; 2], f32, f32) {
-    // Returns: (albedo_rgb, roughness, snow_amt, micro_normal_xy, glint_mask, brink_plume)
-    // 1. Paved 2-lane asphalt highway + crisp white/yellow lane markings + zero-bleed sandy shoulder
+) -> BiomeSurfaceSample {
+    let wn = world_normal.normalize_or(Vec3::Z);
+
+    // 1. Paved 2-lane asphalt highway + crisp white/yellow lane markings + zero-bleed gravel shoulder
     if highway.enabled {
         let d = highway.lateral_dist_m(wx, wy);
         let hw = highway.half_width_m;
         let sw = highway.shoulder_width_m;
         if d <= hw + sw {
             let road_fade = 1.0 - smoothstep(12.0, 85.0, dist_m);
-            let grain = fbm2(wx * 0.72, wy * 0.72, 2, seed ^ 0xA5FA) - 0.5;
-            let agg = (fbm2(wx * 6.4, wy * 6.4, 2, seed ^ 0xA5FB) - 0.5) * road_fade;
-            let grit = (fbm2(wx * 21.0, wy * 21.0, 2, seed ^ 0xA5FC) - 0.5) * road_fade;
             if d <= hw {
-                // Sunlit weathered aggregate asphalt (matches Reference Image 7 AFTER — never glossy dark plastic!)
-                let mut col = [
-                    0.46 + grain * 0.06 + agg * 0.08 + grit * 0.07,
-                    0.46 + grain * 0.06 + agg * 0.08 + grit * 0.07,
-                    0.47 + grain * 0.06 + agg * 0.08 + grit * 0.07,
-                ];
+                let asphalt_set = pbr.get(PbrMaterialSlot::AsphaltRoad);
+                let mut s = asphalt_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                // Keep sunlit weathered aggregate tone readable (never glossy dark plastic)
+                s.albedo_lin = tint_pbr_albedo(
+                    s.albedo_lin,
+                    asphalt_set.mean_albedo_lin(),
+                    albedo_to_linear([0.46, 0.46, 0.47]),
+                    0.32,
+                );
+                let mut col = s.albedo_srgb();
                 let lane_d = (d - hw * 0.48).abs();
                 let wear = (1.0 - smoothstep(0.15, 0.95, lane_d)) * 0.055;
-                for c in 0..3 {
-                    col[c] -= wear;
+                for c in &mut col {
+                    *c = (*c - wear).clamp(0.02, 0.98);
                 }
                 // Anti-aliased solid white edge stripes
                 let edge_w = (0.16 + dist_m * 0.0018).min(0.45);
@@ -980,36 +1138,55 @@ fn eval_biome_surface_rgb_rough(
                     col = lerp3(col, line_c, c_t);
                 }
                 let wet_dark = 1.0 - weather.wetness * 0.36;
-                for c in 0..3 {
-                    col[c] *= wet_dark;
+                for c in &mut col {
+                    *c *= wet_dark;
                 }
-                return (col, lerp(0.84, 0.22, weather.wetness), 0.0, [agg * 0.12, grit * 0.10], 0.0, 0.0);
+                return BiomeSurfaceSample {
+                    albedo_srgb: col,
+                    normal_world: s.normal_world,
+                    roughness: lerp(s.roughness.clamp(0.60, 0.94), 0.20, weather.wetness),
+                    micro_ao: s.ao,
+                    snow_amt: 0.0,
+                    glint_mask: 0.0,
+                    brink_plume: 0.0,
+                };
             } else {
                 let sh_t = ((d - hw) / sw.max(0.1)).clamp(0.0, 1.0);
                 let curb = (1.0 - smoothstep(0.0, 0.34, d - hw)) * road_fade;
-                let peb = (hash21((wx * 9.0).floor(), (wy * 9.0).floor(), seed ^ 0xA5FD) - 0.5) * 0.14 * road_fade;
-                let gravel = [
-                    (0.64 + grain * 0.09 + agg * 0.12 + peb).clamp(0.05, 0.96),
-                    (0.59 + grain * 0.08 + agg * 0.11 + peb * 0.9).clamp(0.05, 0.96),
-                    (0.49 + grain * 0.07 + agg * 0.09 + peb * 0.8).clamp(0.05, 0.96),
-                ];
-                let mut col = lerp3(
-                    gravel,
+                let gravel_set = pbr.get(PbrMaterialSlot::BasaltCliff);
+                let mut s = gravel_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                let target_sh = lerp3(
+                    [0.66, 0.62, 0.54],
                     profile.ground_clearing_rgb,
                     smoothstep(0.55, 1.0, sh_t) * 0.52,
                 );
-                // Crisp weathered stone/concrete curb edge & dark drainage seam right beside asphalt!
+                s.albedo_lin = tint_pbr_albedo(
+                    s.albedo_lin,
+                    gravel_set.mean_albedo_lin(),
+                    albedo_to_linear(target_sh),
+                    0.78,
+                );
+                let mut col = s.albedo_srgb();
+                // Crisp weathered stone/concrete curb edge & dark drainage seam right beside asphalt
                 col = lerp3(col, [0.76, 0.74, 0.70], curb * 0.42);
                 let seam = (1.0 - smoothstep(0.02, 0.12, (d - hw - 0.06).abs())) * road_fade;
-                for c in 0..3 {
-                    col[c] *= 1.0 - seam * 0.24;
+                for c in &mut col {
+                    *c *= 1.0 - seam * 0.24;
                 }
-                return (col, 0.90, 0.0, [agg * 0.24 + curb * 0.18, grit * 0.22], 0.0, 0.0);
+                return BiomeSurfaceSample {
+                    albedo_srgb: col,
+                    normal_world: s.normal_world,
+                    roughness: s.roughness.clamp(0.75, 0.96),
+                    micro_ao: s.ao,
+                    snow_amt: 0.0,
+                    glint_mask: 0.0,
+                    brink_plume: 0.0,
+                };
             }
         }
     }
 
-    // 2. `directed-desert` Dedicated Physical Sand + Clay Pan + Glints + Brink Plume Shader!
+    // 2. `directed-desert` Dedicated Physical Sand + Clay Pan + Glints + Brink Plume + Scanned Sand PBR
     if profile.biome == WwfBiome::Desert {
         let (_, sand_depth, slip_face, ripple_mask, brink_plume) = desert_erg
             .map(|erg| erg.sample_surface(wx, wy))
@@ -1020,7 +1197,7 @@ fn eval_biome_surface_rgb_rough(
             DesertSubBiome::OasisErg => sand_depth.max(0.55),
             _ => (sand_depth * 0.14).clamp(0.0, 0.55), // exposes cracked clay/alkali/red-rock pan!
         };
-        let (mut col, nxy, glint, _bare) = eval_directed_desert_sand_optics(
+        let (mut macro_col, nxy, glint, _bare) = eval_directed_desert_sand_optics(
             profile.ground_primary_rgb,
             profile.ground_secondary_rgb,
             wx,
@@ -1038,23 +1215,50 @@ fn eval_biome_surface_rgb_rough(
             DesertSubBiome::SaharaDunes | DesertSubBiome::OasisErg
         ) {
             let wash = smoothstep(0.58, 0.74, fbm2(wx * 0.008, wy * 0.018, 3, seed ^ 0x5A1D));
-            col = lerp3(col, profile.ground_clearing_rgb, wash * 0.52);
+            macro_col = lerp3(macro_col, profile.ground_clearing_rgb, wash * 0.52);
         }
+
+        let sand_set = pbr.get(PbrMaterialSlot::DesertSand);
+        let mut sand_s = sand_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+        sand_s.albedo_lin = tint_pbr_albedo(
+            sand_s.albedo_lin,
+            sand_set.mean_albedo_lin(),
+            albedo_to_linear(macro_col),
+            0.74,
+        );
+        sand_s.normal_world =
+            (sand_s.normal_world + Vec3::new(nxy[0], nxy[1], 0.0)).normalize_or(wn);
+
         let rock_t = smoothstep(32.0, 50.0, slope_rad.to_degrees());
-        col = lerp3(col, profile.ground_rock_rgb, rock_t * 0.78);
-        return (col, 0.84, 0.0, nxy, glint, brink_plume);
+        let surf = if rock_t > 0.005 {
+            let rock_set = pbr.get(PbrMaterialSlot::AlpineGranite);
+            let mut rock_s = rock_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+            rock_s.albedo_lin = tint_pbr_albedo(
+                rock_s.albedo_lin,
+                rock_set.mean_albedo_lin(),
+                albedo_to_linear(profile.ground_rock_rgb),
+                0.42,
+            );
+            height_lerp_pbr(sand_s, rock_s, rock_t * 0.85, 0.20)
+        } else {
+            sand_s
+        };
+
+        return BiomeSurfaceSample {
+            albedo_srgb: surf.albedo_srgb(),
+            normal_world: surf.normal_world,
+            roughness: surf.roughness.clamp(0.68, 0.94),
+            micro_ao: surf.ao,
+            snow_amt: 0.0,
+            glint_mask: glint * (1.0 - rock_t),
+            brink_plume,
+        };
     }
 
-    // 3. Natural non-desert biome soil / grass / leaf-litter / snow / limestone / intertidal mud
+    // 3. Natural non-desert biomes: macro biome color grading + scanned PBR triplanar + height-lerp
     let woody = sample_sub_biome_woody_mask(wx, wy, profile.world_size_m, profile.clearing_freq, seed);
     let n_macro = fbm2(wx * 0.012, wy * 0.012, 4, seed ^ 0x600D);
     let n_med = fbm2(wx * 0.058, wy * 0.058, 3, seed ^ 0x600E);
-    let n_micro = fbm2(wx * 0.36, wy * 0.36, 2, seed ^ 0x1234);
-    // High-frequency 40 cm / 12 cm / 4 cm photographic micro-turf, leaf-litter & soil grit (eliminates smooth CG ground!)
-    let micro_fade = 1.0 - smoothstep(8.0, 72.0, dist_m);
-    let n_cm40 = fbm2(wx * 2.4, wy * 2.4, 2, seed ^ 0x33A1);
-    let n_cm12 = fbm2(wx * 8.5, wy * 8.5, 2, seed ^ 0x33A2);
-    let n_cm04 = fbm2(wx * 23.0, wy * 23.0, 1, seed ^ 0x33A3);
 
     let mut col = lerp3(profile.ground_primary_rgb, profile.ground_secondary_rgb, n_macro);
 
@@ -1069,17 +1273,10 @@ fn eval_biome_surface_rgb_rough(
         WwfBiome::Mediterranean => {
             let pink = smoothstep(0.54, 0.80, n_macro);
             col = lerp3(col, [0.84, 0.76, 0.65], pink * 0.48);
-            // Dry stony Mediterranean thyme/gravel speckle
-            col = lerp3(col, [0.56, 0.51, 0.38], smoothstep(0.52, 0.78, n_cm12) * 0.40 * micro_fade);
         }
         WwfBiome::TemperateBroadleaf => {
-            // Granular multi-toned fallen birch/oak leaf litter carpet (Reference 04 — never smooth orange clay!)
-            let litter = smoothstep(0.22, 0.78, n_med * 0.55 + n_cm40 * 0.45);
+            let litter = smoothstep(0.22, 0.78, n_med * 0.65 + n_macro * 0.35);
             col = lerp3([0.32, 0.21, 0.07], [0.56, 0.39, 0.13], litter);
-            let leaf_gold = smoothstep(0.54, 0.82, n_cm12) * micro_fade;
-            let leaf_dark = smoothstep(0.58, 0.84, 1.0 - n_cm04) * micro_fade;
-            col = lerp3(col, [0.68, 0.50, 0.16], leaf_gold * 0.52);
-            col = lerp3(col, [0.22, 0.14, 0.05], leaf_dark * 0.48);
         }
         WwfBiome::BorealTaiga | WwfBiome::TemperateConifer => {
             if let Some(wl) = water_z {
@@ -1087,66 +1284,46 @@ fn eval_biome_surface_rgb_rough(
                 col = lerp3(col, [0.46, 0.52, 0.21], bog * 0.78);
             }
             if profile.biome == WwfBiome::BorealTaiga {
-                // Warm sunlit olive bog clearings pop cleanly against dark spruce belts (Ref 2!)
                 col = lerp3(col, [0.48, 0.54, 0.22], clearing_t * 0.55);
             }
-            // Sunlit moss, pine needles & meadow grass-blade carpet
-            col = lerp3(col, [0.44, 0.52, 0.18], smoothstep(0.45, 0.76, n_cm12) * 0.44 * micro_fade);
-            col = lerp3(col, [0.24, 0.22, 0.11], smoothstep(0.60, 0.86, 1.0 - n_cm04) * 0.40 * micro_fade);
-        }
-        WwfBiome::TropicalMoist | WwfBiome::TropicalDry | WwfBiome::TropicalConifer => {
-            // Rich forest-floor leaf humus, sunlit dry grass patches & moss mottling
-            col = lerp3(col, [0.48, 0.45, 0.22], smoothstep(0.48, 0.78, n_cm40) * 0.38 * micro_fade);
-            col = lerp3(col, [0.20, 0.24, 0.09], smoothstep(0.55, 0.82, n_cm04) * 0.44 * micro_fade);
         }
         WwfBiome::TemperateGrassland => {
-            // Continuous waving golden-green sunlit prairie carpet (Reference 08!)
-            col = lerp3(col, [0.62, 0.60, 0.26], smoothstep(0.38, 0.74, n_med) * 0.58);
-            col = lerp3(col, [0.42, 0.56, 0.18], smoothstep(0.42, 0.76, n_cm40) * 0.52 * micro_fade);
-            col = lerp3(col, [0.68, 0.64, 0.28], smoothstep(0.50, 0.82, n_cm12) * 0.48 * micro_fade);
-            col = lerp3(col, [0.26, 0.36, 0.11], smoothstep(0.56, 0.84, 1.0 - n_cm04) * 0.42 * micro_fade);
-        }
-        WwfBiome::Savanna => {
-            // Patchy red-tan dry savanna earth + golden straw grass carpet (Reference 07!)
-            col = lerp3(col, [0.52, 0.40, 0.24], smoothstep(0.45, 0.75, n_cm40) * 0.48 * micro_fade);
-            col = lerp3(col, [0.48, 0.52, 0.20], smoothstep(0.48, 0.78, n_cm12) * 0.50 * micro_fade);
-            col = lerp3(col, [0.30, 0.26, 0.14], smoothstep(0.58, 0.86, 1.0 - n_cm04) * 0.38 * micro_fade);
-        }
-        WwfBiome::MontaneGrassland => {
-            // Mottled olive-gold alpine grass + earthy dry turf (Reference 10!)
-            col = lerp3(col, [0.36, 0.48, 0.17], smoothstep(0.42, 0.74, n_cm40) * 0.52 * micro_fade);
-            col = lerp3(col, [0.58, 0.52, 0.34], smoothstep(0.52, 0.80, n_cm12) * 0.46 * micro_fade);
-            col = lerp3(col, [0.24, 0.26, 0.14], smoothstep(0.58, 0.86, 1.0 - n_cm04) * 0.38 * micro_fade);
-        }
-        WwfBiome::FloodedGrassland => {
-            // Sunlit grassy foreground bank + wet olive marsh silt (Reference 09!)
-            col = lerp3(col, [0.38, 0.52, 0.18], smoothstep(0.42, 0.74, n_cm40) * 0.50 * micro_fade);
-            col = lerp3(col, [0.28, 0.30, 0.18], smoothstep(0.54, 0.82, n_cm12) * 0.40 * micro_fade);
+            col = lerp3(col, [0.62, 0.60, 0.26], smoothstep(0.38, 0.74, n_med) * 0.52);
         }
         WwfBiome::Mangroves => {
             if let Some(wl) = water_z {
                 let bank = 1.0 - smoothstep(0.0, 1.1, (wz - wl).max(0.0));
                 col = lerp3(col, [0.48, 0.46, 0.31], bank * 0.65);
             }
-            col = lerp3(col, [0.32, 0.34, 0.18], smoothstep(0.50, 0.80, n_cm12) * 0.40 * micro_fade);
+        }
+        WwfBiome::CoastalHeadland => {
+            // Wind-cured golden-ochre coastal headland patches + sheltered emerald-olive turf hollows
+            col = lerp3(col, [0.70, 0.58, 0.26], smoothstep(0.38, 0.72, n_med) * 0.58);
+            col = lerp3(col, [0.22, 0.34, 0.12], smoothstep(0.46, 0.78, 1.0 - n_macro) * 0.62);
         }
         _ => {}
     }
 
     let slope_deg = slope_rad.to_degrees();
-    let rock_t = smoothstep(26.0, 46.0, slope_deg);
-    col = lerp3(col, profile.ground_rock_rgb, rock_t * 0.82);
+    let rock_t = if profile.biome == WwfBiome::CoastalHeadland {
+        // Expose fractured dark basalt ledges along cliff brows (15°..32°) and near sea spray
+        let sea_cliff = water_z
+            .map(|wl| (1.0 - smoothstep(4.0, 18.0, (wz - wl).max(0.0))) * 0.55)
+            .unwrap_or(0.0);
+        (smoothstep(15.0, 32.0, slope_deg) + sea_cliff * smoothstep(8.0, 22.0, slope_deg))
+            .clamp(0.0, 1.0)
+    } else {
+        smoothstep(26.0, 46.0, slope_deg)
+    };
+    let rock_col = if profile.biome == WwfBiome::CoastalHeadland {
+        // Cool dark coastal basalt/slate strata with weathered pale grey-lichen & quartz seams
+        let strata = fbm2(wx * 0.045, wz * 0.18, 3, seed ^ 0x57AA);
+        lerp3([0.16, 0.18, 0.21], [0.35, 0.36, 0.35], smoothstep(0.45, 0.80, strata) * 0.64)
+    } else {
+        profile.ground_rock_rgb
+    };
 
-    // Rich crisp multi-scale micro-soil / grass / turf relief
-    let grain = (n_micro - 0.5) * 0.14
-        + (n_med - 0.5) * 0.08
-        + (n_cm12 - 0.5) * 0.16 * micro_fade
-        + (n_cm04 - 0.5) * 0.12 * micro_fade;
-    for c in 0..3 {
-        col[c] = (col[c] + grain).clamp(0.02, 0.98);
-    }
-
-    // Snow pack (Tundra olive-moss thaw patches OR WinterSnow alpine ridges & drifts)
+    // Snow pack mask (Tundra olive-moss thaw patches OR WinterSnow alpine ridges & drifts)
     let mut snow_amt = 0.0f32;
     if profile.snow_cover > 0.05 {
         let thaw_n = fbm2(wx * 0.0044, wy * 0.0044, 4, seed ^ 0x510F);
@@ -1161,25 +1338,119 @@ fn eval_biome_surface_rgb_rough(
         let elev_snow = smoothstep(0.38, 0.62, height_norm + (n_macro - 0.5) * 0.16);
         let drift_snow = smoothstep(0.42, 0.58, n_macro) * weather.snow_load;
         let slope_shed = 1.0 - smoothstep(34.0, 52.0, slope_deg);
-        snow_amt = snow_amt.max((elev_snow.max(drift_snow * 0.90) * weather.snow_load * slope_shed).clamp(0.0, 1.0));
+        snow_amt = snow_amt.max(
+            (elev_snow.max(drift_snow * 0.90) * weather.snow_load * slope_shed).clamp(0.0, 1.0),
+        );
         let ridge_snow = 1.0 - smoothstep(26.0, 95.0, (wx + 44.0).hypot(wy + 315.0));
         snow_amt = snow_amt.max(ridge_snow * weather.snow_load);
     }
-    if snow_amt > 0.01 {
-        col = lerp3(col, [0.95, 0.97, 0.99], snow_amt);
+
+    let (base_ground_slot, rock_slot, ground_tint_s, rock_tint_s) = biome_pbr_slots(profile.biome);
+    // Smooth clearing blend weight between ForestFloor understory and MeadowGrass open clearings
+    let meadow_blend = if base_ground_slot == PbrMaterialSlot::ForestFloor {
+        smoothstep(0.36, 0.68, clearing_t)
+    } else {
+        0.0
+    };
+
+    // Sample only active layers so flat meadows and sheer cliff walls stay fast
+    let mut surf = if snow_amt >= 0.995 {
+        pbr.get(PbrMaterialSlot::SnowPack)
+            .sample_triplanar(wx, wy, wz, wn, footprint_m)
+    } else {
+        let ground_s = if rock_t < 0.995 {
+            let target_lin = albedo_to_linear(col);
+            let g = if meadow_blend >= 0.99 {
+                let m_set = pbr.get(PbrMaterialSlot::MeadowGrass);
+                let mut m = m_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                m.albedo_lin = tint_pbr_albedo(m.albedo_lin, m_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                m
+            } else if meadow_blend <= 0.01 {
+                let g_set = pbr.get(base_ground_slot);
+                let mut f = g_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                f.albedo_lin = tint_pbr_albedo(f.albedo_lin, g_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                f
+            } else {
+                let g_set = pbr.get(base_ground_slot);
+                let mut f = g_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                f.albedo_lin = tint_pbr_albedo(f.albedo_lin, g_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                let m_set = pbr.get(PbrMaterialSlot::MeadowGrass);
+                let mut m = m_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+                m.albedo_lin = tint_pbr_albedo(m.albedo_lin, m_set.mean_albedo_lin(), target_lin, ground_tint_s);
+                height_lerp_pbr(f, m, meadow_blend, 0.18)
+            };
+            Some(g)
+        } else {
+            None
+        };
+        let rock_s = if rock_t > 0.005 {
+            let r_set = pbr.get(rock_slot);
+            let mut r = r_set.sample_triplanar(wx, wy, wz, wn, footprint_m);
+            r.albedo_lin = tint_pbr_albedo(
+                r.albedo_lin,
+                r_set.mean_albedo_lin(),
+                albedo_to_linear(rock_col),
+                rock_tint_s,
+            );
+            Some(r)
+        } else {
+            None
+        };
+        let rock_contrast = if profile.biome == WwfBiome::CoastalHeadland {
+            0.14
+        } else {
+            0.20
+        };
+        match (ground_s, rock_s) {
+            (Some(g), Some(r)) => height_lerp_pbr(g, r, rock_t, rock_contrast),
+            (Some(g), None) => g,
+            (None, Some(r)) => r,
+            (None, None) => PbrSample {
+                albedo_lin: albedo_to_linear(col),
+                normal_world: wn,
+                roughness: 0.86,
+                ao: 1.0,
+                height: 0.5,
+            },
+        }
+    };
+
+    // Coastal wet splash zone (darkened wet basalt & specular sheen 0..4 m above sea level)
+    let splash_wet = if profile.biome == WwfBiome::CoastalHeadland {
+        water_z
+            .map(|wl| 1.0 - smoothstep(0.0, 4.0, (wz - wl).max(0.0)))
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    if splash_wet > 0.01 {
+        surf.albedo_lin *= lerp(1.0, 0.36, splash_wet);
+        surf.roughness = lerp(surf.roughness, 0.16, splash_wet * 0.92);
     }
 
-    let wet_dark = 1.0 - weather.wetness * 0.22;
-    for c in 0..3 {
-        col[c] *= wet_dark;
+    // Height-lerped scanned SnowPack overlay (collects in rock cracks & hollows first)
+    if snow_amt > 0.01 && snow_amt < 0.995 {
+        let snow_s = pbr
+            .get(PbrMaterialSlot::SnowPack)
+            .sample_triplanar(wx, wy, wz, wn, footprint_m);
+        surf = height_lerp_pbr(surf, snow_s, snow_amt, 0.16);
     }
-    let rough = lerp(0.86, 0.35, snow_amt * 0.35 + weather.wetness * 0.55);
-    let turf_fade = 1.0 - smoothstep(8.0, 62.0, dist_m);
-    let mn = [
-        ((n_micro - 0.5) * 0.22 + (n_cm12 - 0.5) * 0.34 + (n_cm04 - 0.5) * 0.26) * turf_fade * (1.0 - snow_amt * 0.85),
-        ((n_med - 0.5) * 0.18 + (n_cm40 - 0.5) * 0.28 + (n_cm04 - 0.5) * 0.22) * turf_fade * (1.0 - snow_amt * 0.85),
-    ];
-    (col, rough, snow_amt, mn, 0.0, 0.0)
+
+    // Weather rain/mist darkening + wet sheen in linear reflectance
+    if weather.wetness > 0.01 {
+        surf.albedo_lin *= 1.0 - weather.wetness * 0.30;
+        surf.roughness = lerp(surf.roughness, 0.24, weather.wetness * 0.65);
+    }
+
+    BiomeSurfaceSample {
+        albedo_srgb: surf.albedo_srgb(),
+        normal_world: surf.normal_world,
+        roughness: surf.roughness.clamp(0.14, 0.98),
+        micro_ao: surf.ao.clamp(0.20, 1.0),
+        snow_amt,
+        glint_mask: 0.0,
+        brink_plume: 0.0,
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1197,6 +1468,32 @@ pub fn bake_biome_terrain_pbr(
     tex_res: u32,
     seed: u64,
 ) -> PrebakedTerrainPbr {
+    let pbr_materials = PbrMaterialLibrary::default_shared();
+    bake_biome_terrain_pbr_with_materials(
+        profile,
+        desert_erg,
+        highway,
+        weather,
+        hf,
+        water_z,
+        tex_res,
+        seed,
+        &pbr_materials,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn bake_biome_terrain_pbr_with_materials(
+    profile: &BiomeProfile,
+    desert_erg: Option<&DirectedDesertErg>,
+    highway: &BiomeHighway,
+    weather: &WorldWeather,
+    hf: &HeightField,
+    water_z: Option<f32>,
+    tex_res: u32,
+    seed: u64,
+    pbr_materials: &PbrMaterialLibrary,
+) -> PrebakedTerrainPbr {
     let res = (tex_res as usize).clamp(128, 2048);
     let mut albedo = vec![0u8; res * res * 4];
     let mut normal = vec![0u8; res * res * 4];
@@ -1207,6 +1504,7 @@ pub fn bake_biome_terrain_pbr(
     let relief = stats.relief_m.max(1.0);
     let [world_w, world_h] = hf.world_size_m();
     let eps = (world_w / res as f32).max(0.5);
+    let footprint_m = (world_w / res as f32).max(0.05);
 
     let eval_row = |py: usize, a_row: &mut [u8], n_row: &mut [u8], m_row: &mut [u8], s_row: &mut [u8]| {
         let v = py as f32 / (res - 1).max(1) as f32;
@@ -1217,25 +1515,31 @@ pub fn bake_biome_terrain_pbr(
             let wz = hf.sample_bilinear(wx, wy);
             let hx = (hf.sample_bilinear(wx + eps, wy) - hf.sample_bilinear(wx - eps, wy)) / (2.0 * eps);
             let hy = (hf.sample_bilinear(wx, wy + eps) - hf.sample_bilinear(wx, wy - eps)) / (2.0 * eps);
-            let mut nrm = Vec3::new(-hx, -hy, 1.0).normalize();
-            let slope_rad = nrm.z.clamp(0.0, 1.0).acos();
+            let macro_n = Vec3::new(-hx, -hy, 1.0).normalize();
+            let slope_rad = macro_n.z.clamp(0.0, 1.0).acos();
             let h_norm = ((wz - stats.min_z_m) / relief).clamp(0.0, 1.0);
 
-            let (mut rgb, rough, snow_amt, mnxy, _, _) = eval_biome_surface_rgb_rough(
+            let surf = eval_biome_surface_rgb_rough(
                 profile,
                 desert_erg,
                 highway,
                 weather,
+                pbr_materials,
                 wx,
                 wy,
                 wz,
+                macro_n,
                 16.0,
+                footprint_m,
                 slope_rad,
                 water_z,
                 h_norm,
                 seed,
             );
-            nrm = (nrm + Vec3::new(mnxy[0], mnxy[1], 0.0)).normalize();
+            let mut rgb = surf.albedo_srgb;
+            let nrm = surf.normal_world;
+            let rough = surf.roughness;
+            let snow_amt = surf.snow_amt;
             let (_, crgb, cmask, _) = eval_aerial_canopy_relief(
                 profile,
                 highway,
@@ -1262,7 +1566,7 @@ pub fn bake_biome_terrain_pbr(
             n_row[off + 2] = to_u8(nrm.z * 0.5 + 0.5);
             n_row[off + 3] = 255;
 
-            m_row[off] = 235;
+            m_row[off] = to_u8(surf.micro_ao);
             m_row[off + 1] = to_u8(rough);
             m_row[off + 2] = 0;
             m_row[off + 3] = 255;
@@ -1381,19 +1685,17 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
                 weather.cloud_cover = 0.08;
                 weather.sun_elev_deg = 24.5; // luminous Sahara gold crests + crisp warm 34° slip-face shadows (Ref 6!)
                 weather.sun_az_deg = 118.0;
-                weather.sky_zenith_rgb = [0.08, 0.22, 0.52];
-                weather.sky_horizon_rgb = [0.68, 0.76, 0.88];
+                weather.haze = 0.7; // dry desert air: deep cobalt zenith
             }
             DesertSubBiome::OasisErg => {
                 weather.cloud_cover = 0.14;
                 weather.sun_elev_deg = 22.0; // casts long crisp 3D palm-frond shadows across wind-rippled tan dunes!
                 weather.sun_az_deg = 222.0;
-                weather.sky_zenith_rgb = [0.07, 0.20, 0.48];
-                weather.sky_horizon_rgb = [0.66, 0.74, 0.85];
+                weather.haze = 0.7;
             }
             DesertSubBiome::Gypsum | DesertSubBiome::RedOutback => {
                 weather.cloud_cover = 0.16;
-                weather.sky_zenith_rgb = [0.11, 0.35, 0.72];
+                weather.haze = 0.8;
             }
             DesertSubBiome::Scrub => {
                 weather.cloud_cover = 0.52;
@@ -1402,7 +1704,7 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
     }
     if params.biome == WwfBiome::MontaneGrassland && params.weather_preset == WeatherPreset::Fair {
         weather.cloud_cover = 0.06;
-        weather.sky_zenith_rgb = [0.10, 0.34, 0.72];
+        weather.haze = 0.6; // thin, clean high-altitude air
     }
     if params.biome == WwfBiome::BorealTaiga && params.weather_preset == WeatherPreset::Cloudy {
         // Reference Image 2: low sun casting long spruce shadows across olive clearings under moody cumulus deck!
@@ -1412,12 +1714,43 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         weather.cloud_cover = 0.74;
         weather.cloud_ceiling = 0.28;
     }
+    if params.biome == WwfBiome::CoastalHeadland && params.weather_preset == WeatherPreset::Fair {
+        // Coastal dry-grass headland overlook: low sun over open ocean, layered fair clouds, brisk sea breeze.
+        weather.sun_elev_deg = 16.0;
+        weather.sun_az_deg = 70.0;
+        weather.cloud_cover = 0.20;
+        weather.mid_cloud_cover = 0.28;
+        weather.high_cloud_cover = 0.55;
+        weather.haze = 0.65;
+        weather.wind_mps = 6.8;
+    }
     if let Some(w) = params.wind_mps_override {
         weather.wind_mps = w.clamp(0.5, 25.0);
     }
     if let Some(sl) = params.snow_load_override {
         weather.snow_load = sl.clamp(0.0, 1.0);
     }
+    if let Some(e) = params.sun_elev_override {
+        weather.sun_elev_deg = e.clamp(-12.0, 89.0);
+    }
+    if let Some(a) = params.sun_az_override {
+        weather.sun_az_deg = a.rem_euclid(360.0);
+    }
+    if let Some(c) = params.cloud_cover_override {
+        weather.cloud_cover = c.clamp(0.0, 1.0);
+    }
+    if let Some(c) = params.mid_cover_override {
+        weather.mid_cloud_cover = c.clamp(0.0, 1.0);
+    }
+    if let Some(c) = params.high_cover_override {
+        weather.high_cloud_cover = c.clamp(0.0, 1.0);
+    }
+    if let Some(h) = params.haze_override {
+        weather.haze = h.clamp(0.1, 12.0);
+    }
+    weather.time_s = params.time_s.max(0.0);
+    // Re-meter exposure and re-derive the display palette from the physical sky after overrides.
+    weather.refresh_physical_sky();
     let highway = BiomeHighway::for_profile(&profile, params.road_override);
 
     // Build real two-scale `directed-desert` Kroy–Sauermann–Herrmann wind-physics erg for Desert biomes!
@@ -1456,7 +1789,8 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         params.seed,
         |wx, wy| highway.clearance_dist_m(wx, wy),
     );
-    let pbr = bake_biome_terrain_pbr(
+    let pbr_materials = PbrMaterialLibrary::load_for_dir(params.pbr_dir.as_deref());
+    let pbr = bake_biome_terrain_pbr_with_materials(
         &profile,
         desert_erg.as_ref(),
         &highway,
@@ -1465,6 +1799,7 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         water_z,
         params.tex_res,
         params.seed,
+        &pbr_materials,
     );
 
     let mut world_mesh = hf.to_flora_mesh(
@@ -1638,6 +1973,7 @@ pub fn build_composed_biome_world(name: &str, params: &BiomeWorldParams) -> Gene
         instances,
         eco_summary,
         pbr,
+        pbr_materials,
         mesh: world_mesh,
         rcsi_bytes,
         rcsi_species,
@@ -1886,8 +2222,11 @@ fn sample_infinite_height(
         let sy = wy.clamp(hf.origin_xy[1] + 0.5, hf.origin_xy[1] + wh - 0.5);
         return hf.sample_bilinear(sx, sy);
     }
-    // For Desert ergs, sample exact continuous two-scale `DirectedDesertErg` everywhere so crests stay razor-sharp!
-    if profile.biome == WwfBiome::Desert && desert_erg.is_some() && !highway.enabled {
+    // For Desert ergs and CoastalHeadland cliffs, sample exact analytical height everywhere so
+    // dune crests, sea-cliff edges, and shoreline bathymetry stay crisp at sub-meter scale.
+    if (profile.biome == WwfBiome::Desert && desert_erg.is_some() && !highway.enabled)
+        || (profile.biome == WwfBiome::CoastalHeadland && !highway.enabled)
+    {
         return eval_biome_base_height(profile, desert_erg, wx, wy, seed);
     }
     let [ww, wh] = hf.world_size_m();
@@ -1995,6 +2334,11 @@ fn raymarch_infinite(
     None
 }
 
+/// Physical soft sun shadow on terrain from the finite solar disk (`SUN_ANGULAR_RADIUS`).
+///
+/// Tracks the minimum visible fraction of the circular solar disk above surrounding ridges along
+/// the sun ray: crisp shadows near occluders, physically widening penumbra with distance, and
+/// full umbra (`0.0`) behind mountains and dune crests.
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn terrain_sun_shadow_inf(
@@ -2007,12 +2351,18 @@ fn terrain_sun_shadow_inf(
     p: Vec3,
     sun: Vec3,
     include_canopy: bool,
+    jitter: f32,
     seed: u64,
     is_fjord: bool,
 ) -> f32 {
-    let mut t = 3.2f32;
-    let mut occ = 0.0f32;
-    let max_i = if profile.biome == WwfBiome::Desert { 14 } else { 9 };
+    if sun.z <= 0.0 {
+        return 0.0;
+    }
+    let cos_el = (1.0 - sun.z * sun.z).max(0.0).sqrt().max(0.05);
+    let inv_disk = cos_el / SUN_ANGULAR_RADIUS;
+    let mut t = 2.4 * (0.82 + 0.36 * jitter);
+    let mut min_vis = 1.0f32;
+    let max_i = if profile.biome == WwfBiome::Desert { 17 } else { 13 };
     for _ in 0..max_i {
         let q = p + sun * t;
         let mut hz = sample_infinite_height(
@@ -2023,32 +2373,249 @@ fn terrain_sun_shadow_inf(
                 eval_aerial_canopy_relief(profile, highway, weather, q.x, q.y, hz, 12.0, water_z, seed);
             hz += ch;
         }
-        if hz > q.z {
-            occ = occ.max(((hz - q.z) / (t * 0.14)).clamp(0.0, 1.0));
-            if occ > 0.94 {
-                break;
+        let u = (hz - q.z) * inv_disk / t;
+        if u > -1.0 {
+            let vis = 1.0 - smoothstep(-1.0, 1.0, u);
+            min_vis = min_vis.min(vis);
+            if min_vis <= 0.005 {
+                return 0.0;
             }
         }
-        t *= 1.48;
+        t *= 1.44;
     }
-    1.0 - occ * 0.72
+    min_vis
 }
 
+/// World-space horizon-based ambient occlusion (cosine-weighted upper-hemisphere visibility above
+/// the macro tangent plane) sampled across 4 rotated azimuths and 3 exponential radii.
+#[allow(clippy::too_many_arguments)]
 #[inline]
-fn cloud_ground_shadow(weather: &WorldWeather, wx: f32, wy: f32) -> f32 {
-    if weather.cloud_cover < 0.25 || weather.preset == WeatherPreset::FogWhiteout {
-        return 1.0;
+fn terrain_horizon_ao(
+    profile: &BiomeProfile,
+    desert_erg: Option<&DirectedDesertErg>,
+    highway: &BiomeHighway,
+    hf: &HeightField,
+    water_z: Option<f32>,
+    p: Vec3,
+    nrm_geo: Vec3,
+    dist_m: f32,
+    rot_rad: f32,
+    seed: u64,
+    is_fjord: bool,
+) -> f32 {
+    let scale = 1.0 + dist_m * 0.0008;
+    let radii = [6.0 * scale, 22.0 * scale, 72.0 * scale];
+    let mut vis_sum = 0.0f32;
+    for k in 0..4usize {
+        let ang = rot_rad + (k as f32) * std::f32::consts::FRAC_PI_2;
+        let (sa, ca) = ang.sin_cos();
+        let mut max_sin = 0.0f32;
+        for r in radii {
+            let dx = ca * r;
+            let dy = sa * r;
+            let hz = sample_infinite_height(
+                profile,
+                desert_erg,
+                highway,
+                hf,
+                water_z,
+                p.x + dx,
+                p.y + dy,
+                seed,
+                is_fjord,
+            );
+            let v = Vec3::new(dx, dy, hz - p.z);
+            let sin_a = (v.dot(nrm_geo) / v.length().max(1e-4)).clamp(0.0, 1.0);
+            max_sin = max_sin.max(sin_a);
+        }
+        vis_sum += 1.0 - max_sin * max_sin;
     }
-    let freq = 0.0018;
-    let n = fbm2(wx * freq, wy * freq, 3, weather.seed ^ 0xC10D);
-    let thresh = 1.0 - weather.cloud_cover * 0.80;
-    let d = smoothstep(thresh - 0.10, thresh + 0.16, n);
-    let strength = match weather.preset {
-        WeatherPreset::Cloudy => 0.72, // dramatic sunlit olive taiga clearings vs dark brooding cloud shadows (Ref 2!)
-        WeatherPreset::Overcast | WeatherPreset::RainStorm => 0.36,
-        _ => 0.22,
+    (vis_sum * 0.25).clamp(0.28, 1.0)
+}
+
+/// Energy-conserving physically based terrain BRDF: Lambert diffuse + height-correlated Smith GGX
+/// direct-sun specular + rough grazing Fresnel sky sheen, modulated by horizon-based `sky_ao`.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn terrain_pbr_radiance(
+    alb_lin: Vec3,
+    rough: f32,
+    nrm: Vec3,
+    view: Vec3,
+    sun: Vec3,
+    rd: Vec3,
+    e_sun: Vec3,
+    shadow: f32,
+    lighting: &SurfaceLighting,
+    sky_ao: f32,
+) -> Vec3 {
+    const F0: f32 = 0.04;
+    let r = rough.clamp(0.18, 0.98);
+    let alpha = (r * r).max(0.032);
+    let a2 = alpha * alpha;
+    let ndv = nrm.dot(view).clamp(1e-3, 1.0);
+    let ndl = nrm.dot(sun).max(0.0);
+
+    let (diff_sun, spec_sun) = if ndl > 0.0 && shadow > 0.0 {
+        let half_v = (sun + view).normalize_or(nrm);
+        let ndh = nrm.dot(half_v).max(0.0);
+        let vdh = view.dot(half_v).max(0.0);
+        let denom = ndh * ndh * (a2 - 1.0) + 1.0;
+        let d = a2 / (PI * denom * denom);
+        let vis_v = ndl * (ndv * ndv * (1.0 - a2) + a2).sqrt();
+        let vis_l = ndv * (ndl * ndl * (1.0 - a2) + a2).sqrt();
+        let vis = 0.5 / (vis_v + vis_l).max(1e-5);
+        let f = F0 + (1.0 - F0) * (1.0 - vdh).powi(5);
+        let sun_e = e_sun * (ndl * shadow);
+        (alb_lin * (sun_e * ((1.0 - f) / PI)), sun_e * (f * d * vis))
+    } else {
+        (Vec3::ZERO, Vec3::ZERO)
     };
-    1.0 - d * strength
+
+    let f_env = F0 + ((1.0 - r).max(F0) - F0) * (1.0 - ndv).powi(5);
+    let diff_sky = alb_lin * (lighting.sky_irradiance(nrm) * (sky_ao * (1.0 - f_env) / PI));
+    let refl_n = (rd - nrm * (2.0 * rd.dot(nrm))).normalize_or(Vec3::Z);
+    let spec_sky = lighting.sky_irradiance(refl_n) * (f_env * sky_ao / PI);
+    diff_sun + spec_sun + diff_sky + spec_sky
+}
+
+/// Transmittance of the weather's cloud layers toward the sun at ground point `(wx, wy)`:
+/// the shadows of the clouds that are actually in the sky.
+#[inline]
+fn cloud_ground_shadow(lighting: &SurfaceLighting, wx: f32, wy: f32) -> f32 {
+    lighting.cloud_shadow(wx, wy)
+}
+
+/// Evaluated open-ocean wave state at a water-surface point `(wx, wy)`.
+struct OceanWaveSample {
+    /// Analytical wave surface displacement in meters (`> 0` on crests).
+    height_m: f32,
+    /// Distance-filtered wave + capillary surface normal (Z-up, unit length).
+    normal: Vec3,
+    /// Open-water wind whitecap + shoreline surf foam coverage in `[0, 1]`.
+    foam: f32,
+}
+
+/// 6-band directional Gerstner/trochoidal open-ocean wave spectrum with deep-water dispersion
+/// (`ω = sqrt(g·k)`), distance anti-aliasing, wind-driven whitecaps, and animated shoreline surf.
+#[inline]
+#[must_use]
+fn eval_ocean_surface(
+    wx: f32,
+    wy: f32,
+    dist_m: f32,
+    depth_m: f32,
+    weather: &WorldWeather,
+    seed: u64,
+) -> OceanWaveSample {
+    const G: f32 = 9.81;
+    // (wavelength_m, rel_angle_rad, base_steepness, phase_offset)
+    // Broad directional spreading + non-harmonic ratios prevent uniform corduroy stripes.
+    const BANDS: [(f32, f32, f32, f32); 6] = [
+        (61.0, -0.12, 0.092, 0.4),
+        (34.7, 0.48, 0.088, 1.9),
+        (19.3, -0.62, 0.084, 3.7),
+        (10.9, 0.86, 0.076, 5.1),
+        (5.8, -0.98, 0.064, 2.6),
+        (3.1, 0.24, 0.052, 4.3),
+    ];
+
+    let wind_rad = weather.wind_az_deg.to_radians();
+    let wind_dir = Vec2::new(wind_rad.cos(), wind_rad.sin());
+    let wind_scale = (weather.wind_mps / 6.8).clamp(0.45, 2.1);
+    let t = weather.time_s;
+
+    // Spatial wave-group envelope & gentle domain warp break up periodic swell trains into
+    // organic wind-sea sets across the open ocean.
+    let group_env = 0.58 + 0.68 * fbm2(wx * 0.0055 - wind_dir.x * t * 0.04, wy * 0.0055 - wind_dir.y * t * 0.04, 2, seed ^ 0x0CEA_0010);
+    let phase_warp = (fbm2(wx * 0.009, wy * 0.009, 2, seed ^ 0x0CEA_0011) - 0.5) * 2.4;
+
+    // Near-shore wave shoaling steepens waves over 0.6..8 m depth, tapering cleanly at the wet edge.
+    let shoal_fade = smoothstep(0.18, 1.1, depth_m);
+    let shoal_steep = 1.0 + 0.35 * (1.0 - smoothstep(0.8, 8.5, depth_m)) * shoal_fade;
+
+    let mut h_sum = 0.0f32;
+    let mut dh_dx = 0.0f32;
+    let mut dh_dy = 0.0f32;
+    let mut crest_j = 0.0f32;
+
+    for &(lambda, ang_off, steep0, ph0) in &BANDS {
+        // Distance anti-aliasing: smoothly fade sub-pixel waves into GGX micro-roughness.
+        let dist_aa = 1.0 / (1.0 + dist_m / (lambda * 20.0));
+        if dist_aa < 0.015 {
+            continue;
+        }
+        let k = std::f32::consts::TAU / lambda;
+        let omega = (G * k).sqrt();
+        let ang = wind_rad + ang_off;
+        let dx = ang.cos();
+        let dy = ang.sin();
+        let phase = k * (wx * dx + wy * dy) - omega * t + ph0 + phase_warp;
+        let s = phase.sin();
+        let c = phase.cos();
+
+        let ak = (steep0 * wind_scale * group_env * shoal_steep * dist_aa * shoal_fade).min(0.28);
+        let amp = ak / k;
+        // Trochoidal sharpening: slightly sharper crests and flatter troughs.
+        let sharp = 0.5 * (1.0 + s);
+        h_sum += amp * (s + 0.22 * (sharp * sharp - 0.375));
+        let slope = ak * (c + 0.22 * sharp * c);
+        dh_dx += slope * dx;
+        dh_dy += slope * dy;
+        crest_j += ak * sharp.powi(2);
+    }
+
+    // Animated capillary ripples (distance-filtered) for crisp foreground sparkle.
+    let cap_aa = 1.0 / (1.0 + dist_m * 0.0040);
+    if cap_aa > 0.02 {
+        let adv_x = wx - wind_dir.x * t * 1.4;
+        let adv_y = wy - wind_dir.y * t * 1.4;
+        let c1 = fbm2(adv_x * 0.45, adv_y * 0.65, 2, seed ^ 0x0CEA_0101) - 0.5;
+        let c2 = fbm2(adv_x * 1.45 + 4.3, adv_y * 1.95 - 2.1, 2, seed ^ 0x0CEA_0102) - 0.5;
+        let cap_amp = (0.045 + 0.095 * weather.water_roughness()) * cap_aa * shoal_fade;
+        dh_dx += (c1 * 1.6 + c2 * 0.9) * cap_amp;
+        dh_dy += (c1 * 1.2 - c2 * 1.3) * cap_amp;
+    }
+
+    let normal = Vec3::new(-dh_dx, -dh_dy, 1.0).normalize();
+
+    // Open-water wind whitecaps on steep breaking crests + lacy foam breakup.
+    let wind_cap = smoothstep(3.0, 10.5, weather.wind_mps);
+    let mut foam = 0.0f32;
+    if wind_cap > 0.01 && crest_j > 0.06 && dist_m < 4200.0 {
+        let adv_x = wx - wind_dir.x * t * 0.85;
+        let adv_y = wy - wind_dir.y * t * 0.85;
+        let lacy = fbm2(adv_x * 0.19, adv_y * 0.19, 3, seed ^ 0xF0A1);
+        let streak = fbm2(adv_x * 0.55, adv_y * 0.55, 2, seed ^ 0xF0A2);
+        let cap_fade = 1.0 - smoothstep(1400.0, 4200.0, dist_m);
+        let crest_t = smoothstep(0.11, 0.28, crest_j + (lacy - 0.5) * 0.16);
+        foam = foam.max(crest_t * smoothstep(0.32, 0.68, lacy * 0.62 + streak * 0.38) * wind_cap * cap_fade * 0.86);
+    }
+
+    // Shoreline surf & rolling shoreward breaker bands around sea cliffs & rocky coves.
+    if depth_m < 8.5 && dist_m < 3400.0 {
+        let surf_n1 = fbm2(wx * 0.075, wy * 0.075, 3, seed ^ 0x50AF_01);
+        let surf_n2 = fbm2(wx * 0.30 + 3.7, wy * 0.30 - 2.1, 2, seed ^ 0x50AF_02);
+        let surf_fade = 1.0 - smoothstep(1400.0, 3400.0, dist_m);
+
+        // Inner rocky wash hugging the wet cliff edge.
+        let edge_depth = depth_m + (surf_n1 - 0.5) * 1.4;
+        let edge_wash = (1.0 - smoothstep(0.20, 2.2, edge_depth)) * smoothstep(0.20, 0.64, surf_n2 + 0.28);
+
+        // Rolling shoreward surf lines over shallow shelf (depth 0.5..7.5 m).
+        let wave_phase = depth_m * 1.45 + t * 1.40 + surf_n1 * 4.5;
+        let breaker_band = (0.5 + 0.5 * wave_phase.sin()).powi(4);
+        let shelf_env = smoothstep(0.25, 1.3, depth_m) * (1.0 - smoothstep(3.5, 8.0, depth_m));
+        let lace_web = smoothstep(0.26, 0.68, surf_n1 * 0.52 + surf_n2 * 0.48);
+        let surf = (edge_wash * 0.94).max(breaker_band * shelf_env * lace_web * 0.92) * surf_fade;
+        foam = foam.max(surf);
+    }
+
+    OceanWaveSample {
+        height_m: h_sum,
+        normal,
+        foam: foam.clamp(0.0, 1.0),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2057,6 +2624,7 @@ fn render_terrain_and_water_pass(
     desert_erg: Option<&DirectedDesertErg>,
     highway: &BiomeHighway,
     weather: &WorldWeather,
+    pbr_materials: &PbrMaterialLibrary,
     hf: &HeightField,
     water_z: Option<f32>,
     shadow_map: Option<&SunShadowMap>,
@@ -2073,6 +2641,14 @@ fn render_terrain_and_water_pass(
     let stats = hf.stats();
     let relief = stats.relief_m.max(1.0);
     let sun = weather.sun_dir();
+    let sky = weather.sky();
+    let lighting = weather.surface_lighting();
+    let lighting = lighting.as_ref();
+    let aerial = scene_aerial(weather, &sky, lighting, false);
+    let desert_dust = matches!(profile.biome, WwfBiome::Desert) && weather.preset == WeatherPreset::Fair;
+    let aerial_ter = scene_aerial(weather, &sky, lighting, desert_dust);
+    let refl_sky = water_z.map(|_| weather.reflection_sky());
+    let refl_sky = refl_sky.as_deref();
     let aspect = width as f32 / height as f32;
     let has_smart_trees = smart_forest.map(|sf| !sf.instances.is_empty()).unwrap_or(false);
     // When real 10,000+ SmartImposter 1-box trees cover the landscape, keep the terrain crisp
@@ -2100,8 +2676,20 @@ fn render_terrain_and_water_pass(
                 seed,
                 is_fjord_mode,
             );
+            let is_ocean = profile.biome == WwfBiome::CoastalHeadland && !is_fjord_mode;
             let t_hit_water = water_z.and_then(|wl| {
-                if rd.z < -1e-4 && cam.pos.z > wl {
+                if is_ocean {
+                    if rd.z < -1e-5 && cam.pos.z > wl {
+                        let tw = ((wl - cam.pos.z) / rd.z).min(80_000.0);
+                        if tw > 0.6 {
+                            Some(tw)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else if rd.z < -1e-4 && cam.pos.z > wl {
                     let tw = (wl - cam.pos.z) / rd.z;
                     if tw > 0.6 && tw < cam.max_dist {
                         Some(tw)
@@ -2123,36 +2711,50 @@ fn render_terrain_and_water_pass(
                 let tw = t_hit_water.unwrap();
                 let wl = water_z.unwrap();
                 let wp = cam.pos + rd * tw;
-                let bed_z = sample_infinite_height(
-                    profile,
-                    desert_erg,
-                    highway,
-                    hf,
-                    water_z,
-                    wp.x,
-                    wp.y,
-                    seed,
-                    is_fjord_mode,
-                );
-                let depth_m = (wl - bed_z).max(0.0);
+                let depth_m = if is_ocean && tw > 2600.0 {
+                    45.0
+                } else {
+                    let bed_z = sample_infinite_height(
+                        profile,
+                        desert_erg,
+                        highway,
+                        hf,
+                        water_z,
+                        wp.x,
+                        wp.y,
+                        seed,
+                        is_fjord_mode,
+                    );
+                    (wl - bed_z).max(0.0)
+                };
 
                 let w_rough = weather.water_roughness();
-                let wave_amp = (0.013 + w_rough * 0.13) * (1.0 / (1.0 + tw * 0.0020));
-                let wn1 = fbm2(wp.x * 0.38, wp.y * 0.72, 3, seed ^ 0x7A7E) - 0.5;
-                let wn2 = fbm2(wp.x * 1.35, wp.y * 2.40, 2, seed ^ 0x7A7F) - 0.5;
-                let wn = Vec3::new(wn1 * wave_amp * 2.0, wn2 * wave_amp * 2.4, 1.0).normalize();
+                let (wn, ocean_h, ocean_foam) = if is_ocean {
+                    let ow = eval_ocean_surface(wp.x, wp.y, tw, depth_m, weather, seed);
+                    (ow.normal, ow.height_m, ow.foam)
+                } else {
+                    let wave_amp = (0.013 + w_rough * 0.13) * (1.0 / (1.0 + tw * 0.0020));
+                    let wn1 = fbm2(wp.x * 0.38, wp.y * 0.72, 3, seed ^ 0x7A7E) - 0.5;
+                    let wn2 = fbm2(wp.x * 1.35, wp.y * 2.40, 2, seed ^ 0x7A7F) - 0.5;
+                    let n = Vec3::new(wn1 * wave_amp * 2.0, wn2 * wave_amp * 2.4, 1.0).normalize();
+                    (n, 0.0, 0.0)
+                };
 
+                // Physically based water in linear light: Schlick Fresnel (F0 = 0.02) over the HDR
+                // sky, a GGX sun-glitter lobe with Cox–Munk wind slopes, and upwelling body colour.
                 let view = -rd;
-                let ndv = wn.dot(view).clamp(0.0, 1.0);
-                let fresnel = (0.04 + 0.96 * (1.0 - ndv).powf(4.0)).clamp(0.04, 0.96);
+                let ndv = wn.dot(view).clamp(1e-3, 1.0);
+                let fresnel = 0.02 + 0.98 * (1.0 - ndv).powi(5);
                 let refl_dir = (rd - wn * (2.0 * rd.dot(wn))).normalize();
-                let mut refl_rgb = weather.evaluate_sky_rgb(Vec3::new(
-                    refl_dir.x,
-                    refl_dir.y,
-                    refl_dir.z.abs().max(0.012),
-                ));
+                let refl_up = Vec3::new(refl_dir.x, refl_dir.y, refl_dir.z.abs().max(0.012)).normalize();
+                let mut refl_lin = refl_sky
+                    .map(|rs| rs.sample(refl_up))
+                    .unwrap_or_else(|| weather.sky_radiance_reflection_at(&sky, refl_up))
+                    * weather.exposure;
+                let c_sh = cloud_ground_shadow(lighting, wp.x, wp.y);
 
                 if is_fjord_mode
+                    || (is_ocean && tw < 1400.0)
                     || matches!(
                         profile.biome,
                         WwfBiome::BorealTaiga
@@ -2163,6 +2765,8 @@ fn render_terrain_and_water_pass(
                 {
                     let refl_max = if is_fjord_mode {
                         cam.max_dist * 0.92
+                    } else if is_ocean {
+                        520.0
                     } else {
                         (cam.max_dist * 0.35).min(420.0)
                     };
@@ -2193,75 +2797,96 @@ fn render_terrain_and_water_pass(
                             seed,
                             is_fjord_mode,
                         );
-                        let ndl = rn.dot(sun).max(0.0);
+                        // Mean albedo of what the ray hits: the fjord headlands' canopy, or the biome's
+                        // shore vegetation / sea cliffs.
                         let base_m = match profile.biome {
+                            _ if is_fjord_mode => [0.27, 0.42, 0.14],
                             WwfBiome::Tundra => [0.76, 0.80, 0.84],
                             WwfBiome::Mangroves => [0.16, 0.34, 0.11],
                             WwfBiome::FloodedGrassland => [0.22, 0.34, 0.14],
+                            WwfBiome::CoastalHeadland => {
+                                if rn.z < 0.82 { [0.21, 0.21, 0.20] } else { [0.50, 0.43, 0.23] }
+                            }
                             _ => [0.18, 0.30, 0.14],
                         };
-                        let lit = [
-                            base_m[0] * (weather.ambient_strength * 0.9 + ndl * weather.sun_strength * weather.sun_rgb[0]),
-                            base_m[1] * (weather.ambient_strength * 0.9 + ndl * weather.sun_strength * weather.sun_rgb[1]),
-                            base_m[2] * (weather.ambient_strength * 1.0 + ndl * weather.sun_strength * weather.sun_rgb[2]),
-                        ];
-                        let rfog = weather.aerial_fog_factor(rt + tw * 0.35, (rp.z - wl).max(0.0));
-                        let m_col = lerp3(lit, weather.sky_horizon_rgb, rfog);
-                        refl_rgb = lerp3(m_col, refl_rgb, (w_rough * 1.4).clamp(0.14, 0.62));
+                        let ndl = rn.dot(sun).max(0.0) * cloud_ground_shadow(lighting, rp.x, rp.y);
+                        let lit = lighting.lambert(albedo_to_linear(base_m), rn, ndl, 1.0);
+                        let refl_ray = Vec3::new(refl_dir.x, refl_dir.y, refl_dir.z.max(0.005)).normalize();
+                        let m_lin = aerial.apply(lit, wp, refl_ray, rt + tw * 0.35, wl, &sky, lighting);
+                        // Wind ripples blur the mirror image toward the sky it also reflects.
+                        refl_lin = m_lin.lerp(refl_lin, (w_rough * 1.4).clamp(0.14, 0.62));
                     }
                 }
 
-                let absorb = if profile.biome == WwfBiome::Mangroves { 0.90 } else { 0.45 };
+                let absorb = if profile.biome == WwfBiome::Mangroves {
+                    0.90
+                } else if is_ocean {
+                    0.28
+                } else {
+                    0.45
+                };
                 let depth_t = 1.0 - (-depth_m * absorb).exp();
                 let mut body_rgb = lerp3(profile.water_shallow_rgb, profile.water_deep_rgb, depth_t);
                 if is_fjord_mode {
-                    // Desaturate fjord water into silvery pewter-grey under Cloudy & Overcast skies (Ref 1!)
-                    let cloud_desat = if matches!(
-                        weather.preset,
-                        WeatherPreset::Cloudy | WeatherPreset::Overcast | WeatherPreset::FogWhiteout
-                    ) {
-                        0.88
-                    } else {
-                        (1.0 - weather.sun_strength).clamp(0.0, 1.0) * 0.86
-                    };
+                    // Fjord water reads as pewter grey under cloud (less sun reaching into the body).
+                    let cloud_desat = (1.0 - c_sh * lighting.mean_cloud_transmittance.max(c_sh)).clamp(0.0, 1.0) * 0.86;
                     body_rgb = lerp3(body_rgb, [0.22, 0.24, 0.26], cloud_desat);
                 }
                 let shoal_glow = if profile.biome == WwfBiome::Mangroves {
                     (1.0 - smoothstep(0.05, 1.55, depth_m)) * 0.65
+                } else if is_ocean {
+                    (1.0 - smoothstep(0.2, 4.5, depth_m)) * 0.22
                 } else {
                     0.0
                 };
-                let body_lit = [
-                    (body_rgb[0] + shoal_glow * 0.10) * (weather.ambient_strength + 0.68 * weather.sun_strength),
-                    (body_rgb[1] + shoal_glow * 0.44) * (weather.ambient_strength + 0.68 * weather.sun_strength),
-                    (body_rgb[2] + shoal_glow * 0.36) * (weather.ambient_strength + 0.68 * weather.sun_strength),
-                ];
+                let body_alb = albedo_to_linear([
+                    body_rgb[0] + shoal_glow * 0.10,
+                    body_rgb[1] + shoal_glow * 0.44,
+                    body_rgb[2] + shoal_glow * 0.36,
+                ]);
+                // Light refracted into the water: sun and sky, less what the surface reflects.
+                let e_in = lighting.sun_irradiance * (sun.z.max(0.0) * c_sh) + lighting.sky_irradiance(Vec3::Z);
+                let mut body_lin = body_alb * (e_in * ((1.0 - 0.06) / PI));
 
-                let half_v = (sun + view).normalize();
-                let spec_pow = lerp(190.0, 26.0, w_rough);
-                let spec = wn.dot(half_v).max(0.0).powf(spec_pow) * weather.sun_strength * 0.85;
-                let refl_w = if is_fjord_mode {
-                    let cloudy_boost = if matches!(
-                        weather.preset,
-                        WeatherPreset::Cloudy | WeatherPreset::Overcast
-                    ) {
-                        0.28
-                    } else {
-                        (1.0 - weather.sun_strength).clamp(0.0, 1.0) * 0.22
-                    };
-                    (fresnel.powf(0.75) * 0.92 + cloudy_boost).clamp(0.32, 0.96)
-                } else {
-                    fresnel * 0.62
-                };
-                let mut col = lerp3(body_lit, refl_rgb, refl_w);
-                for c in 0..3 {
-                    col[c] = (col[c] + weather.sun_rgb[c] * spec).clamp(0.0, 1.0);
+                // Subsurface turquoise scatter through backlit/sunlit open-ocean wave crests.
+                if is_ocean && ocean_h > 0.04 && tw < 2600.0 {
+                    let crest_t = smoothstep(0.04, 0.48, ocean_h);
+                    let backlit = (rd.dot(sun).max(0.0).powi(3) * 0.85 + 0.22) * sun.z.max(0.0);
+                    let sss_fade = 1.0 / (1.0 + tw * 0.0022);
+                    body_lin += Vec3::new(0.025, 0.24, 0.22)
+                        * (lighting.sun_irradiance * (crest_t * backlit * c_sh * sss_fade * 0.48 / PI));
                 }
 
-                let fog = weather.aerial_fog_factor(tw, 0.0);
-                c_row[px] = lerp3(col, weather.sky_horizon_rgb, fog);
+                // Sun glitter: GGX with the Cox–Munk slope variance σ² = 0.003 + 0.00512 U.
+                let sigma2 = 0.003 + 0.00512 * weather.wind_mps.max(0.0);
+                let a2 = (2.0 * sigma2).clamp(1e-4, 0.5);
+                let ndl = wn.dot(sun);
+                let spec = if ndl > 0.0 {
+                    let h = (sun + view).normalize();
+                    let ndh = wn.dot(h).max(0.0);
+                    let d = a2 / (PI * (ndh * ndh * (a2 - 1.0) + 1.0).powi(2));
+                    let k = a2.sqrt() * 0.5;
+                    let g = (ndl / (ndl * (1.0 - k) + k)) * (ndv / (ndv * (1.0 - k) + k));
+                    let f_h = 0.02 + 0.98 * (1.0 - view.dot(h).max(0.0)).powi(5);
+                    lighting.sun_irradiance * (f_h * d * g / (4.0 * ndv) * c_sh)
+                } else {
+                    Vec3::ZERO
+                };
+                let mut water_lin = body_lin * (1.0 - fresnel) + refl_lin * fresnel + spec;
+
+                // Physically shaded sea foam (whitecaps + shoreline surf): diffuse under sun & sky
+                // so foam reads crisp white in daylight and rose-amber under twilight skies.
+                if ocean_foam > 0.005 {
+                    let foam_nrm = (wn * 0.35 + Vec3::Z * 0.65).normalize();
+                    let foam_ndl = foam_nrm.dot(sun).max(0.0) * c_sh;
+                    let foam_alb = albedo_to_linear([0.84, 0.87, 0.89]);
+                    let foam_lin = lighting.lambert(foam_alb, foam_nrm, foam_ndl, 1.0);
+                    water_lin = water_lin.lerp(foam_lin, ocean_foam);
+                }
+
+                c_row[px] = aerial.apply(water_lin, cam.pos, rd, tw, wl, &sky, lighting).to_array();
                 // Convert ray distance `tw` to forward camera-space depth `z` so 3D triangle rasterizer Z-tests cleanly!
-                d_row[px] = (wp - cam.pos).dot(cam.forward);
+                d_row[px] = (wp - cam.pos).dot(cam.forward).min(cam.max_dist);
             } else if let Some((tt, hp)) = t_hit_ter {
                 let eps = (1.2 + tt * 0.0035).clamp(1.2, 7.5);
                 let mut nrm = sample_infinite_normal(
@@ -2290,7 +2915,8 @@ fn render_terrain_and_water_pass(
                 let slope_rad = nrm.z.clamp(0.0, 1.0).acos();
                 let h_norm = ((base_z - stats.min_z_m) / relief).clamp(0.0, 1.0);
 
-                let (mut alb, _rough, snow_amt, mnxy, glint, brink_plume) = if is_fjord_mode {
+                let nrm_geo = nrm;
+                let surf = if is_fjord_mode {
                     let (d, cid, dx, dy) = voronoi_crown(hp.x / 10.5, hp.y / 10.5, seed ^ 0xF107);
                     let leaf_n = fbm2(hp.x * 0.35, hp.y * 0.35, 3, seed ^ 0xF108);
                     let canopy_bump = (1.0 - (d / 0.72).clamp(0.0, 1.0)).powf(0.8);
@@ -2312,7 +2938,7 @@ fn render_terrain_and_water_pass(
                     );
                     let rock = [0.25, 0.28, 0.30];
                     let rt = smoothstep(38.0, 56.0, slope_rad.to_degrees());
-                    nrm = (nrm + Vec3::new(dx * 0.45, dy * 0.45, 0.0) * (1.0 - rt)).normalize();
+                    let fjord_nrm = (nrm + Vec3::new(dx * 0.45, dy * 0.45, 0.0) * (1.0 - rt)).normalize();
                     let col = lerp3(
                         [
                             canopy[0] * (0.55 + 0.45 * canopy_bump),
@@ -2322,17 +2948,29 @@ fn render_terrain_and_water_pass(
                         rock,
                         rt * 0.65,
                     );
-                    (col, 0.86, 0.0, [0.0, 0.0], 0.0, 0.0)
+                    BiomeSurfaceSample {
+                        albedo_srgb: col,
+                        normal_world: fjord_nrm,
+                        roughness: 0.86,
+                        micro_ao: 1.0,
+                        snow_amt: 0.0,
+                        glint_mask: 0.0,
+                        brink_plume: 0.0,
+                    }
                 } else {
+                    let footprint_m = (tt * 0.0024).clamp(0.02, 12.0);
                     eval_biome_surface_rgb_rough(
                         profile,
                         desert_erg,
                         highway,
                         weather,
+                        pbr_materials,
                         hp.x,
                         hp.y,
                         base_z,
+                        nrm_geo,
                         tt,
+                        footprint_m,
                         slope_rad,
                         water_z,
                         h_norm,
@@ -2340,7 +2978,12 @@ fn render_terrain_and_water_pass(
                     )
                 };
 
-                nrm = (nrm + Vec3::new(mnxy[0], mnxy[1], 0.0)).normalize();
+                let mut alb = surf.albedo_srgb;
+                let rough = surf.roughness;
+                let snow_amt = surf.snow_amt;
+                let glint = surf.glint_mask;
+                let brink_plume = surf.brink_plume;
+                nrm = surf.normal_world;
 
                 if include_canopy {
                     let (_, crgb, cmask, cnxy) = eval_aerial_canopy_relief(
@@ -2391,6 +3034,7 @@ fn render_terrain_and_water_pass(
                 }
 
                 let ndl = nrm.dot(sun).max(0.0);
+                let ign = (52.982_918 * (0.067_110_56 * px as f32 + 0.005_837_15 * py as f32).fract()).fract();
                 let sh_ter = terrain_sun_shadow_inf(
                     profile,
                     desert_erg,
@@ -2398,12 +3042,27 @@ fn render_terrain_and_water_pass(
                     weather,
                     hf,
                     water_z,
-                    hp + nrm * 0.7,
+                    hp + nrm_geo * (0.35 + eps * 0.15),
                     sun,
                     include_canopy,
+                    ign,
                     seed,
                     is_fjord_mode,
                 );
+                let sky_ao = (terrain_horizon_ao(
+                    profile,
+                    desert_erg,
+                    highway,
+                    hf,
+                    water_z,
+                    hp,
+                    nrm_geo,
+                    tt,
+                    ign * std::f32::consts::FRAC_PI_2,
+                    seed,
+                    is_fjord_mode,
+                ) * lerp(1.0, surf.micro_ao, 0.78))
+                .clamp(0.12, 1.0);
                 // Real 3D FloraMesh sun shadow map! Casts exact 3D branch, palm-frond & leaf shadows onto terrain!
                 let sh_3d = shadow_map
                     .map(|sm| sm.sample_pcf(hp + Vec3::Z * 0.18, 0.45))
@@ -2412,97 +3071,83 @@ fn render_terrain_and_water_pass(
                 let sh_imp = smart_forest
                     .map(|sf| sf.trace_sun_shadow(imp_species, hp + Vec3::Z * 0.35, sun, None, 0.14))
                     .unwrap_or(1.0);
-                let c_sh = cloud_ground_shadow(weather, hp.x, hp.y);
+                let c_sh = cloud_ground_shadow(lighting, hp.x, hp.y);
                 let shadow = sh_ter * sh_3d * sh_imp * c_sh;
 
-                let sky_fill = 0.66 + 0.34 * nrm.z;
-                let amb = [
-                    weather.sky_horizon_rgb[0] * 0.60 + weather.sky_zenith_rgb[0] * 0.40,
-                    weather.sky_horizon_rgb[1] * 0.60 + weather.sky_zenith_rgb[1] * 0.40,
-                    weather.sky_horizon_rgb[2] * 0.60 + weather.sky_zenith_rgb[2] * 0.40,
-                ];
                 if snow_amt > 0.2 {
                     alb[2] = (alb[2] + 0.02 * snow_amt).min(1.0);
                 }
 
                 // `directed-desert` warm amber bounce light inside dune trough shadows + Journey glints + backlit brink plume!
+                // (Sun-lit sand around the trough re-radiates a fraction of the direct sun.)
                 let desert_bounce = if profile.biome == WwfBiome::Desert {
-                    (1.0 - shadow * ndl.clamp(0.0, 1.0)) * 0.26 * weather.sun_strength
+                    (1.0 - shadow * ndl.clamp(0.0, 1.0)) * 0.16 * c_sh
                 } else {
                     0.0
                 };
-                let bounce_rgb = [
-                    weather.sun_rgb[0] * 1.00 * desert_bounce,
-                    weather.sun_rgb[1] * 0.68 * desert_bounce,
-                    weather.sun_rgb[2] * 0.38 * desert_bounce,
-                ];
                 let view = -rd;
                 let half_v = (sun + view).normalize();
                 let glint_spec = if glint > 0.001 {
                     let s_pow = nrm.dot(half_v).max(0.0).powf(48.0);
-                    glint * (0.14 + 0.95 * s_pow) * shadow * weather.sun_strength
+                    glint * (0.14 + 0.95 * s_pow) * shadow
                 } else {
                     0.0
                 };
                 let plume_glow = if brink_plume > 0.05 && profile.biome == WwfBiome::Desert {
                     let rim = (1.0 - nrm.dot(view).clamp(0.0, 1.0)).powf(2.0);
-                    brink_plume * rim * (0.28 + 0.42 * rd.dot(sun).max(0.0)) * weather.sun_strength
+                    brink_plume * rim * (0.28 + 0.42 * rd.dot(sun).max(0.0)) * c_sh
                 } else {
                     0.0
                 };
 
-                let mut col = [0.0f32; 3];
-                for c in 0..3 {
-                    let direct = weather.sun_rgb[c] * weather.sun_strength * ndl * shadow;
-                    let hemi = amb[c] * weather.ambient_strength * sky_fill * (0.76 + 0.24 * c_sh);
-                    col[c] = (alb[c] * (direct + hemi + bounce_rgb[c])
-                        + weather.sun_rgb[c] * (glint_spec + plume_glow))
-                        .clamp(0.0, 1.0);
-                }
+                // Linear light: physically based Lambert + GGX rough specular + grazing sky sheen
+                // with horizon-based AO, plus the desert's warm trough bounce and glints / plume.
+                let alb_lin = albedo_to_linear(alb);
+                let e_sun = lighting.sun_irradiance;
+                let lin = terrain_pbr_radiance(alb_lin, rough, nrm, view, sun, rd, e_sun, shadow, lighting, sky_ao)
+                    + alb_lin * e_sun * Vec3::new(1.0, 0.68, 0.38) * (desert_bounce / PI)
+                    + e_sun * ((glint_spec + plume_glow) * 0.35);
 
-                let fog = weather.aerial_fog_factor(tt, (hp.z - stats.min_z_m).max(0.0));
-                let fog_col = if matches!(profile.biome, WwfBiome::Desert)
-                    && weather.preset == WeatherPreset::Fair
-                {
-                    lerp3(weather.sky_horizon_rgb, [0.91, 0.85, 0.74], 0.52)
-                } else {
-                    weather.sky_horizon_rgb
-                };
-                let mut final_c = lerp3(col, fog_col, fog);
-                // Subtle volumetric cloud-gap crepuscular sun shafts (Mie forward scatter through cloud breaks!)
-                if !is_fjord_mode
-                    && weather.cloud_cover >= 0.42
-                    && weather.sun_strength >= 0.52
-                    && tt > 45.0
-                {
-                    let cos_s = rd.dot(sun).clamp(-1.0, 1.0);
-                    let g = 0.58f32;
-                    let phase = ((1.0 - g * g)
-                        / (1.0 + g * g - 2.0 * g * cos_s).max(0.08).powf(1.5))
-                        .clamp(0.0, 2.2)
-                        * 0.28;
-                    let mut shaft_lit = 0.0f32;
-                    let max_s = tt.min(820.0);
-                    for k in 0..4 {
-                        let frac = 0.20 + k as f32 * 0.21;
-                        let sp = cam.pos + rd * (max_s * frac);
-                        shaft_lit += (cloud_ground_shadow(weather, sp.x, sp.y) - 0.30).max(0.0);
-                    }
-                    let shaft = (shaft_lit * 0.25)
-                        * phase
-                        * smoothstep(45.0, 320.0, tt)
-                        * weather.sun_strength
-                        * 0.14;
-                    if shaft > 1e-4 {
-                        for c in 0..3 {
-                            final_c[c] = (final_c[c] + weather.sun_rgb[c] * shaft).clamp(0.0, 1.25);
-                        }
-                    }
-                }
-                c_row[px] = final_c;
+                let final_lin = aerial_ter.apply(lin, cam.pos, rd, tt, stats.min_z_m, &sky, lighting);
+                c_row[px] = final_lin.to_array();
                 d_row[px] = (hp - cam.pos).dot(cam.forward);
+            } else if rd.z < 0.0 && !is_fjord_mode && !is_ocean {
+                // Beyond the modelled terrain: continue it as a plane of the biome's ground at its
+                // lowest height, under the same cloud shadows and physical aerial perspective, so
+                // the world edge dissolves seamlessly into the sky.
+                let t_g = (cam.pos.z - stats.min_z_m).max(1.0) / -rd.z;
+                let gp = cam.pos + rd * t_g;
+                let far_alb = lerp3(profile.ground_primary_rgb, profile.ground_secondary_rgb, 0.45);
+                let alb = if t_g < 10_000.0 {
+                    let footprint_m = (t_g * 0.0024).clamp(0.25, 24.0);
+                    let s = eval_biome_surface_rgb_rough(
+                        profile,
+                        desert_erg,
+                        highway,
+                        weather,
+                        pbr_materials,
+                        gp.x,
+                        gp.y,
+                        stats.min_z_m,
+                        Vec3::Z,
+                        t_g,
+                        footprint_m,
+                        0.0,
+                        water_z,
+                        0.15,
+                        seed,
+                    );
+                    lerp3(s.albedo_srgb, far_alb, smoothstep(2500.0, 9000.0, t_g))
+                } else {
+                    far_alb
+                };
+                let g = albedo_to_linear(alb);
+                let c_sh = cloud_ground_shadow(lighting, gp.x, gp.y);
+                let lit = lighting.lambert(g, Vec3::Z, sun.z.max(0.0) * c_sh, 1.0);
+                c_row[px] = aerial_ter.apply(lit, cam.pos, rd, t_g, stats.min_z_m, &sky, lighting).to_array();
+                d_row[px] = cam.max_dist;
             } else {
-                c_row[px] = weather.evaluate_sky_rgb(rd);
+                c_row[px] = weather.evaluate_sky_linear_with(&sky, rd).to_array();
                 d_row[px] = cam.max_dist;
             }
         }
@@ -2546,7 +3191,76 @@ fn render_terrain_and_water_pass(
         }
     }
 
+    antialias_sky_edges(weather, &sky, cam, aspect, width, height, is_fjord_mode, &mut color_buf, &depth_buf);
     (color_buf, depth_buf)
+}
+
+/// Supersample the sky where it has sharp detail (cloud silhouettes): sky pixels whose display
+/// luminance differs from a neighbour's get four more rotated-grid samples, averaged in linear
+/// light. Terrain pixels are left to the renderer's own SSAA.
+#[allow(clippy::too_many_arguments)]
+fn antialias_sky_edges(
+    weather: &WorldWeather,
+    sky: &SkyState,
+    cam: &RenderCam,
+    aspect: f32,
+    width: usize,
+    height: usize,
+    is_fjord_mode: bool,
+    color_buf: &mut [[f32; 3]],
+    depth_buf: &[f32],
+) {
+    const EDGE_THRESHOLD: f32 = 0.12;
+    let ray = |x: f32, y: f32| {
+        cam.ray_dir(2.0 * x / width as f32 - 1.0, 1.0 - 2.0 * y / height as f32, aspect)
+    };
+    let centre = |i: usize| ((i % width) as f32 + 0.5, (i / width) as f32 + 0.5);
+    let is_sky: Vec<bool> = (0..width * height)
+        .map(|i| {
+            let (x, y) = centre(i);
+            depth_buf[i] >= cam.max_dist && (is_fjord_mode || ray(x, y).z >= 0.0)
+        })
+        .collect();
+    let value: Vec<f32> = color_buf
+        .iter()
+        .map(|&c| {
+            let t = aces_filmic(c);
+            (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).max(0.0).powf(1.0 / 2.2)
+        })
+        .collect();
+    let picked = sky_edge_pixels(width, height, &value, &is_sky, EDGE_THRESHOLD);
+    if picked.is_empty() {
+        return;
+    }
+    let resample = |i: usize, c: [f32; 3]| {
+        let (x, y) = centre(i);
+        let mut acc = Vec3::from_array(c);
+        for (ox, oy) in SKY_AA_OFFSETS {
+            acc += weather.evaluate_sky_linear_with(sky, ray(x + ox, y + oy));
+        }
+        (acc / 5.0).to_array()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let results: Vec<(usize, [f32; 3])> = {
+        let threads = std::thread::available_parallelism().map(|p| p.get().clamp(1, 8)).unwrap_or(4);
+        let per = picked.len().div_ceil(threads);
+        let colors = &*color_buf;
+        std::thread::scope(|sc| {
+            let handles: Vec<_> = picked
+                .chunks(per)
+                .map(|part| {
+                    let resample = &resample;
+                    sc.spawn(move || part.iter().map(|&i| (i, resample(i, colors[i]))).collect::<Vec<_>>())
+                })
+                .collect();
+            handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
+        })
+    };
+    #[cfg(target_arch = "wasm32")]
+    let results: Vec<(usize, [f32; 3])> = picked.iter().map(|&i| (i, resample(i, color_buf[i]))).collect();
+    for (i, c) in results {
+        color_buf[i] = c;
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2672,17 +3386,13 @@ fn rasterize_3d_flora_instance(
 
     let (sy, cy) = yaw_rad.sin_cos();
     let sun = weather.sun_dir();
-    let c_sh = cloud_ground_shadow(weather, pos.x, pos.y);
-    let amb = [
-        weather.sky_horizon_rgb[0] * 0.58 + weather.sky_zenith_rgb[0] * 0.42,
-        weather.sky_horizon_rgb[1] * 0.58 + weather.sky_zenith_rgb[1] * 0.42,
-        weather.sky_horizon_rgb[2] * 0.58 + weather.sky_zenith_rgb[2] * 0.42,
-    ];
-    let fog_col = if is_desert_fog && weather.preset == WeatherPreset::Fair {
-        lerp3(weather.sky_horizon_rgb, [0.91, 0.85, 0.74], 0.52)
-    } else {
-        weather.sky_horizon_rgb
-    };
+    let lighting = weather.surface_lighting();
+    let lighting = lighting.as_ref();
+    let c_sh = cloud_ground_shadow(lighting, pos.x, pos.y);
+    let ground_lin = albedo_to_linear(ground_bounce_rgb);
+    let sky = weather.sky();
+    let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
+    let aerial = scene_aerial(weather, &sky, lighting, desert_fog_tint);
     let w_f = (width - 1) as f32;
     let h_f = (height - 1) as f32;
     let z_near = 0.28f32;
@@ -2847,64 +3557,46 @@ fn rasterize_3d_flora_instance(
                         }
 
                         let sh = shadow_map.sample_pcf(wp + sun * 0.25, 0.70) * c_sh;
-                        let down_f = (-wn.z).max(0.0);
-                        let bounce_gain = (0.18 + 0.16 * c_sh) * (0.35 + 0.65 * weather.sun_strength);
-                        let mut col = [0.0f32; 3];
+                        let alb_lin = albedo_to_linear(alb);
+                        let e_sun = lighting.sun_irradiance;
+                        let col;
                         if is_fol {
-                            // Wrapped foliage N·L + warm backlit leaf subsurface translucency + sky & ground-bounce GI!
+                            // Wrapped foliage N·L, back-lit leaf translucency, sky light from the leaf's
+                            // side blended with the open sky above (thin leaves see both), and a
+                            // waxy cuticle glint.
                             let ndl_wrap = ((wn.dot(sun) + 0.42) / 1.42).clamp(0.0, 1.0);
                             let back = (-wn.dot(sun)).max(0.0) * 0.48
                                 + ((-view).dot(sun).max(0.0)).powf(3.5) * 0.40;
                             let crown_ao = 0.64 + 0.36 * rel_h;
-                            let sky_f = 0.72 + 0.28 * wn.z.max(0.0);
-                            // Waxy sunlit leaf-cuticle specular glint (lush on tropical, mangrove & broadleaf leaves!)
                             let leaf_spec = if cuticle_spec > 0.01 && sh > 0.25 {
                                 let half_v = (sun + view).normalize_or_zero();
-                                wn.dot(half_v).max(0.0).powf(26.0)
-                                    * cuticle_spec
-                                    * weather.sun_strength
-                                    * sh
+                                wn.dot(half_v).max(0.0).powf(26.0) * cuticle_spec * sh
                             } else {
                                 0.0
                             };
-                            for c in 0..3 {
-                                let direct = weather.sun_rgb[c] * weather.sun_strength * ndl_wrap * sh;
-                                let sss = weather.sun_rgb[c]
-                                    * weather.sun_strength
-                                    * back
-                                    * sh
-                                    * if c == 1 { 0.96 } else if c == 0 { 0.74 } else { 0.22 };
-                                let hemi = amb[c] * weather.ambient_strength * 1.24 * sky_f * crown_ao;
-                                let g_gi = ground_bounce_rgb[c] * down_f * bounce_gain * (1.0 - rel_h * 0.45);
-                                col[c] = (alb[c] * (direct + sss + hemi + g_gi) + weather.sun_rgb[c] * leaf_spec)
-                                    .clamp(0.0, 1.18);
-                            }
+                            let e_sky = (lighting.irradiance_over(wn, ground_lin) * 0.7
+                                + lighting.irradiance_over(Vec3::Z, ground_lin) * 0.3)
+                                * crown_ao;
+                            let mut lin = alb_lin
+                                * ((e_sun * (ndl_wrap * sh) + e_sun * Vec3::new(0.74, 0.96, 0.22) * (back * sh) + e_sky) / PI)
+                                + e_sun * (leaf_spec * 0.3);
                             if proto.is_conifer && weather.snow_load > 0.12 && wn.z > 0.34 {
                                 let sn = smoothstep(0.34, 0.78, wn.z) * weather.snow_load * 0.82;
-                                let snow_lit = [
-                                    0.96 * (weather.ambient_strength * 0.95 + weather.sun_strength * ndl_wrap * sh),
-                                    0.98 * (weather.ambient_strength * 0.95 + weather.sun_strength * ndl_wrap * sh),
-                                    1.00 * (weather.ambient_strength * 1.05 + weather.sun_strength * ndl_wrap * sh),
-                                ];
-                                col = lerp3(col, snow_lit, sn);
+                                let snow = lighting.lambert(Vec3::new(0.85, 0.88, 0.92), wn, ndl_wrap * sh, crown_ao);
+                                lin = lin.lerp(snow, sn);
                             }
+                            col = lin;
                         } else {
                             let ndl = wn.dot(sun).max(0.0);
-                            let sky_f = 0.72 + 0.28 * wn.z.max(0.0);
                             let trunk_ao = 0.76 + 0.24 * rel_h;
-                            // Low trunks pick up subtle warm ground/snow bounce GI!
-                            let low_gi = (0.35 + 0.65 * down_f) * (1.0 - rel_h * 0.70) * bounce_gain;
-                            for c in 0..3 {
-                                let direct = weather.sun_rgb[c] * weather.sun_strength * ndl * sh;
-                                let hemi = amb[c] * weather.ambient_strength * 1.20 * sky_f * trunk_ao;
-                                let g_gi = ground_bounce_rgb[c] * low_gi;
-                                col[c] = (alb[c] * (direct + hemi + g_gi)).clamp(0.0, 1.10);
-                            }
+                            let e = e_sun * (ndl * sh) + lighting.irradiance_over(wn, ground_lin) * trunk_ao;
+                            col = alb_lin * (e / PI);
                         }
 
-                        let dist = wp.distance(cam.pos);
-                        let fog = weather.aerial_fog_factor(dist, (wp.z - pos.z).max(0.0));
-                        color_buf[idx] = lerp3(col, fog_col, fog);
+                        let ray_w = wp - cam.pos;
+                        let dist = ray_w.length();
+                        let ray_dir = ray_w / dist.max(1e-4);
+                        color_buf[idx] = aerial.apply(col, cam.pos, ray_dir, dist, pos.z, &sky, lighting).to_array();
                         depth_buf[idx] = z;
                     }
                 }
@@ -3010,6 +3702,35 @@ fn biome_street_and_air_cameras(world: &GeneratedBiomeWorld) -> (RenderCam, Rend
                 RenderCam::look_at(Vec3::new(sx, sy, sz), Vec3::new(sx, ty, tz), 50.0, false, 2600.0)
             }
         },
+        WwfBiome::CoastalHeadland => {
+            // Walk outward from the grassy headland toward the sea cliff to locate the exact
+            // cliff rim for any seed, then stand on the sloping bluff ~36 m back overlooking the
+            // jagged sea cliffs, foaming cove, distant cape, open ocean, and ~52% physical sky.
+            let start = Vec2::new(-80.0, -140.0);
+            let dir = Vec2::new(0.60, 0.80).normalize();
+            let mut edge_d = 120.0f32;
+            for step in 0..80 {
+                let d = step as f32 * 4.0;
+                let p = start + dir * d;
+                if sample_h(p.x, p.y) < wl + 15.0 {
+                    edge_d = d;
+                    break;
+                }
+            }
+            let cam_xy = start + dir * (edge_d - 38.0).max(0.0);
+            let sz = sample_h(cam_xy.x, cam_xy.y).max(wl + 18.0) + 2.5;
+            // Look slightly east of north across the cliff edge, surf cove, distant cape, and open sea.
+            let look_dir = Vec2::new(0.28, 0.96).normalize();
+            let tgt_xy = cam_xy + look_dir * 380.0;
+            let tz = sz - 5.5;
+            RenderCam::look_at(
+                Vec3::new(cam_xy.x, cam_xy.y, sz),
+                Vec3::new(tgt_xy.x, tgt_xy.y, tz),
+                52.0,
+                false,
+                2600.0,
+            )
+        }
         _ => {
             let sx = if world.highway.enabled {
                 world.highway.centerline_x(-ws * 0.16) + 34.0
@@ -3037,13 +3758,27 @@ fn biome_street_and_air_cameras(world: &GeneratedBiomeWorld) -> (RenderCam, Rend
         // Reference Image 2: pitch aerial view gently upward so dramatic stratocumulus ceiling fills top 38%!
         air_tgt_z = air_z - 92.0;
     }
-    let air_cam = RenderCam::look_at(
-        Vec3::new(air_sx, air_sy, air_z),
-        Vec3::new(0.0, ws * 0.24, air_tgt_z),
-        48.0,
-        true,
-        2800.0,
-    );
+    let air_cam = if world.profile.biome == WwfBiome::CoastalHeadland {
+        // Elevated coastal flight path looking back along the cliffs, surf line, bay, and open sea.
+        let ax = 240.0;
+        let ay = -340.0;
+        let az = wl + 145.0;
+        RenderCam::look_at(
+            Vec3::new(ax, ay, az),
+            Vec3::new(-95.0, 140.0, wl + 18.0),
+            50.0,
+            true,
+            3200.0,
+        )
+    } else {
+        RenderCam::look_at(
+            Vec3::new(air_sx, air_sy, air_z),
+            Vec3::new(0.0, ws * 0.24, air_tgt_z),
+            48.0,
+            true,
+            2800.0,
+        )
+    };
 
     (street_cam, air_cam)
 }
@@ -3276,9 +4011,13 @@ fn build_biome_3d_prototypes(world: &GeneratedBiomeWorld) -> (BTreeMap<String, M
         );
     }
 
-    // Real 3D rock prototype for rocky/arid/alpine/tundra biomes (`directed-desert` rocks + tundra stones!)
+    // Real 3D rock prototype for rocky/arid/alpine/tundra/coastal biomes (`directed-desert` rocks + sea-cliff boulders!)
     let rock_proto = match world.profile.biome {
-        WwfBiome::Tundra | WwfBiome::MontaneGrassland | WwfBiome::Mediterranean | WwfBiome::Desert => {
+        WwfBiome::Tundra
+        | WwfBiome::MontaneGrassland
+        | WwfBiome::Mediterranean
+        | WwfBiome::Desert
+        | WwfBiome::CoastalHeadland => {
             if world.profile.biome == WwfBiome::Desert
                 && matches!(
                     world.profile.desert_sub,
@@ -3532,7 +4271,7 @@ fn build_smart_imposter_species(
 ) -> Vec<SmartImposterSpecies> {
     if matches!(
         world.profile.biome,
-        WwfBiome::MontaneGrassland | WwfBiome::Tundra
+        WwfBiome::MontaneGrassland | WwfBiome::Tundra | WwfBiome::CoastalHeadland
     ) || (world.profile.biome == WwfBiome::Desert
         && world.profile.desert_sub == DesertSubBiome::SaharaDunes)
     {
@@ -3999,16 +4738,12 @@ fn render_smart_imposter_forest_pass(
 
     let sun = weather.sun_dir();
     let aspect = width as f32 / height as f32;
-    let amb = [
-        weather.sky_horizon_rgb[0] * 0.58 + weather.sky_zenith_rgb[0] * 0.42,
-        weather.sky_horizon_rgb[1] * 0.58 + weather.sky_zenith_rgb[1] * 0.42,
-        weather.sky_horizon_rgb[2] * 0.58 + weather.sky_zenith_rgb[2] * 0.42,
-    ];
-    let fog_col = if is_desert_fog && weather.preset == WeatherPreset::Fair {
-        lerp3(weather.sky_horizon_rgb, [0.91, 0.85, 0.74], 0.52)
-    } else {
-        weather.sky_horizon_rgb
-    };
+    let lighting = weather.surface_lighting();
+    let lighting = lighting.as_ref();
+    let ground_lin = albedo_to_linear(ground_bounce_rgb);
+    let sky = weather.sky();
+    let desert_fog_tint = is_desert_fog && weather.preset == WeatherPreset::Fair;
+    let aerial = scene_aerial(weather, &sky, lighting, desert_fog_tint);
     let visible_slice = visible.as_slice();
 
     let shade_band = |y0: usize, y1: usize, c_band: &mut [[f32; 3]], d_band: &mut [f32]| {
@@ -4027,7 +4762,7 @@ fn render_smart_imposter_forest_pass(
             let inst = &forest.instances[inst_idx];
             let sp = &species[inst.species_idx as usize];
             let steps = if b.min_cam_z < 180.0 { 16 } else { 12 };
-            let c_sh = cloud_ground_shadow(weather, inst.origin_w.x, inst.origin_w.y);
+            let c_sh = cloud_ground_shadow(lighting, inst.origin_w.x, inst.origin_w.y);
 
             // Transform camera origin into instance local space ONCE per box!
             let rel_o = cam.pos - inst.origin_w;
@@ -4093,51 +4828,38 @@ fn render_smart_imposter_forest_pass(
                         alb = lerp3(alb, [0.88, 0.87, 0.84], 0.65);
                     }
 
-                    let down_f = (-wn.z).max(0.0);
-                    let bounce_gain = (0.14 + 0.14 * c_sh) * (0.35 + 0.65 * weather.sun_strength);
-                    let mut col = [0.0f32; 3];
+                    let alb_lin = albedo_to_linear(alb);
+                    let e_sun = lighting.sun_irradiance;
+                    let col;
                     if is_fol {
                         let ndl_wrap = ((wn.dot(sun) + 0.34) / 1.34).clamp(0.0, 1.0);
                         let back = (-wn.dot(sun)).max(0.0) * 0.24
                             + ((-view).dot(sun).max(0.0)).powf(4.0) * 0.18;
                         let crown_ao = 0.34 + 0.66 * hit.sky_vis;
-                        let sky_f = 0.62 + 0.38 * wn.z.max(0.0);
-                        let hemi_mul = if cam.is_aerial { 0.86 } else { 1.06 };
-                        for c in 0..3 {
-                            let direct = weather.sun_rgb[c] * weather.sun_strength * ndl_wrap * sh;
-                            let sss = weather.sun_rgb[c]
-                                * weather.sun_strength
-                                * back
-                                * sh
-                                * hit.translucency
-                                * if c == 1 { 0.90 } else if c == 0 { 0.68 } else { 0.18 };
-                            let hemi = amb[c] * weather.ambient_strength * hemi_mul * sky_f * crown_ao;
-                            let g_gi = ground_bounce_rgb[c] * down_f * bounce_gain * (0.45 + 0.55 * hit.sky_vis);
-                            col[c] = (alb[c] * (direct + sss + hemi + g_gi)).clamp(0.0, 0.96);
-                        }
+                        let e_sky = (lighting.irradiance_over(wn, ground_lin) * 0.7
+                            + lighting.irradiance_over(Vec3::Z, ground_lin) * 0.3)
+                            * crown_ao;
+                        let mut lin = alb_lin
+                            * ((e_sun * (ndl_wrap * sh)
+                                + e_sun * Vec3::new(0.68, 0.90, 0.18) * (back * sh * hit.translucency)
+                                + e_sky)
+                                / PI);
                         if sp.is_conifer && weather.snow_load > 0.12 && hit.snow_mask > 0.42 {
-                            // Subtle snowy bough-tip dusting — keeps distant alpine conifer belts rich dark green (Ref 8!)
+                            // Subtle snowy bough-tip dusting — keeps distant alpine conifer belts rich dark green.
                             let sn = smoothstep(0.42, 0.86, hit.snow_mask) * weather.snow_load * 0.44;
-                            let snow_lit = [
-                                0.94 * (weather.ambient_strength * 0.90 + weather.sun_strength * ndl_wrap * sh),
-                                0.96 * (weather.ambient_strength * 0.90 + weather.sun_strength * ndl_wrap * sh),
-                                0.99 * (weather.ambient_strength * 1.00 + weather.sun_strength * ndl_wrap * sh),
-                            ];
-                            col = lerp3(col, snow_lit, sn);
+                            let snow = lighting.lambert(Vec3::new(0.82, 0.85, 0.90), wn, ndl_wrap * sh, crown_ao);
+                            lin = lin.lerp(snow, sn);
                         }
+                        col = lin;
                     } else {
                         let ndl = wn.dot(sun).max(0.0);
-                        let sky_f = 0.68 + 0.32 * wn.z.max(0.0);
                         let trunk_ao = 0.58 + 0.42 * hit.sky_vis;
-                        for c in 0..3 {
-                            let direct = weather.sun_rgb[c] * weather.sun_strength * ndl * sh;
-                            let hemi = amb[c] * weather.ambient_strength * 1.08 * sky_f * trunk_ao;
-                            col[c] = (alb[c] * (direct + hemi)).clamp(0.0, 0.96);
-                        }
+                        let e = e_sun * (ndl * sh) + lighting.irradiance_over(wn, ground_lin) * trunk_ao;
+                        col = alb_lin * (e / PI);
                     }
 
-                    let fog = weather.aerial_fog_factor(t_world, (wp.z - min_z_m).max(0.0));
-                    c_band[idx_local] = lerp3(col, fog_col, fog);
+                    let ray_dir = (wp - cam.pos).normalize_or(Vec3::X);
+                    c_band[idx_local] = aerial.apply(col, cam.pos, ray_dir, t_world, min_z_m, &sky, lighting).to_array();
                     d_band[idx_local] = z_cam;
                 }
             }
@@ -4247,9 +4969,10 @@ fn apply_contact_ssao_and_bounced_gi(
                 if adz < gi_range {
                     let gw = 1.0 - smoothstep(gi_range * 0.25, gi_range, adz);
                     let cn = color_buf[nidx];
-                    gi_sum[0] += cn[0] * gw;
-                    gi_sum[1] += cn[1] * gw;
-                    gi_sum[2] += cn[2] * gw;
+                    // Soft-cap neighbor bounce energy so HDR specular spikes don't bleed halos into crevices.
+                    gi_sum[0] += cn[0].clamp(0.0, 2.0) * gw;
+                    gi_sum[1] += cn[1].clamp(0.0, 2.0) * gw;
+                    gi_sum[2] += cn[2].clamp(0.0, 2.0) * gw;
                     gi_w += gw;
                 }
             }
@@ -4257,18 +4980,19 @@ fn apply_contact_ssao_and_bounced_gi(
             let dist_fade = 1.0 - smoothstep(140.0, 540.0, z0);
             let ao_str = base_ao_str * (0.45 + 0.55 * dist_fade);
             let ao = (1.0 - (occ_sum / 8.0) * ao_str).clamp(0.48, 1.0);
+            let ao_lin = ao.powf(2.2);
 
             let gi_str = base_gi_str * dist_fade;
-            let luma0 = (0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2]).clamp(0.0, 1.2);
-            // Energy-conserving bounce room: dark shadowed crevices & trunks receive rich indirect
-            // color bleed while already-bright sunlit snow never blows out!
-            let gi_room = (1.0 - luma0 * 0.80).clamp(0.12, 0.95);
+            let luma0 = (0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2]).max(0.0);
+            // Energy-conserving bounce room in linear HDR: shadowed crevices receive rich indirect
+            // color bleed while bright highlights and specular glitter pass through unclamped.
+            let gi_room = 1.0 / (1.0 + luma0 * 1.4);
             let inv_gi = if gi_w > 1e-4 { 1.0 / gi_w } else { 0.0 };
 
             let mut res = [0.0f32; 3];
             for c in 0..3 {
                 let bounce = gi_sum[c] * inv_gi;
-                res[c] = (c0[c] * ao + bounce * (0.26 + 0.74 * c0[c]) * gi_str * gi_room).clamp(0.0, 1.28);
+                res[c] = (c0[c] * ao_lin + bounce * (0.20 + 0.80 * c0[c].min(1.0)) * gi_str * gi_room).max(0.0);
             }
             out_row[px] = res;
         }
@@ -4344,6 +5068,7 @@ fn render_biome_single_view(
             world.desert_erg.as_ref(),
             &world.highway,
             &world.weather,
+            &world.pbr_materials,
             &world.heightfield,
             world.water_z_m,
             None,
@@ -4551,6 +5276,7 @@ fn render_biome_single_view(
             WwfBiome::TemperateConifer => 95, // open sunlit meadow foreground + forest edge & blue sky/ridge (Ref 05!)
             WwfBiome::Savanna => 210, // lush dry savanna grass + compact bushes + horizon acacias (Ref 07!)
             WwfBiome::FloodedGrassland => 115, // grassy bank + open olive wetland + compact distant trees (Ref 09!)
+            WwfBiome::CoastalHeadland => 170, // windswept dry coastal grass tufts & low headland scrub
             _ => 85,
         };
 
@@ -4573,7 +5299,10 @@ fn render_biome_single_view(
                 35.0
             } else if matches!(
                 world.profile.biome,
-                WwfBiome::TemperateGrassland | WwfBiome::Savanna | WwfBiome::MontaneGrassland
+                WwfBiome::TemperateGrassland
+                    | WwfBiome::Savanna
+                    | WwfBiome::MontaneGrassland
+                    | WwfBiome::CoastalHeadland
             ) {
                 2.6
             } else if world.profile.biome == WwfBiome::Desert && i >= 12 {
@@ -4636,11 +5365,30 @@ fn render_biome_single_view(
                         WwfBiome::Mangroves | WwfBiome::FloodedGrassland
                     ) {
                         -0.12
+                    } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                        5.5
                     } else {
                         0.35
                     }
             {
                 continue;
+            }
+            if world.profile.biome == WwfBiome::CoastalHeadland {
+                let n_chk = sample_infinite_normal(
+                    &world.profile,
+                    world.desert_erg.as_ref(),
+                    &world.highway,
+                    &world.heightfield,
+                    world.water_z_m,
+                    p_xy.x,
+                    p_xy.y,
+                    2.5,
+                    world.seed,
+                    false,
+                );
+                if n_chk.z < 0.87 {
+                    continue; // keep grass/scrub off steep exposed basalt sea cliffs
+                }
             }
 
             let rule_opt = match world.profile.biome {
@@ -4742,6 +5490,13 @@ fn render_biome_single_view(
                         pick_stratum("canopy", i)
                     }
                 }
+                WwfBiome::CoastalHeadland => {
+                    if i % 14 == 0 && fwd_d > 10.0 {
+                        pick_stratum("shrub", i)
+                    } else {
+                        pick_stratum("ground", i)
+                    }
+                }
                 _ => Some(&world.profile.species[i % world.profile.species.len()]),
             };
             let Some(rule) = rule_opt else {
@@ -4793,6 +5548,14 @@ fn render_biome_single_view(
                 extra_tint = [0.68, 0.80, 0.60];
             } else if world.profile.biome == WwfBiome::Mangroves {
                 extra_tint = [1.08, 1.24, 0.94];
+            } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                if rule.stratum == "shrub" {
+                    h = rng.range_f32(0.42, 0.82);
+                    extra_tint = [0.76, 0.78, 0.54];
+                } else {
+                    h = rng.range_f32(0.24, 0.58);
+                    extra_tint = [1.38, 1.15, 0.62];
+                }
             }
             let v = rng.range_f32(-0.08, 0.08);
             draws.push(Inst3D {
@@ -4823,14 +5586,25 @@ fn render_biome_single_view(
                     continue;
                 }
                 let z = sample_h(p_xy.x, p_xy.y);
+                if world.profile.biome == WwfBiome::CoastalHeadland && z < wl + 4.5 {
+                    continue;
+                }
                 let sc = if is_tundra {
                     rng.range_f32(0.11, 0.26)
                 } else {
                     rng.range_f32(0.22, 0.58)
                 };
-                let sink = if is_tundra { 0.42 * sc } else { 0.20 * sc };
+                let sink = if is_tundra {
+                    0.42 * sc
+                } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                    0.36 * sc
+                } else {
+                    0.20 * sc
+                };
                 let r_tint = if is_tundra {
                     [1.15, 1.18, 1.22]
+                } else if world.profile.biome == WwfBiome::CoastalHeadland {
+                    [0.56, 0.56, 0.55]
                 } else {
                     [1.0, 1.0, 1.0]
                 };
@@ -4869,6 +5643,7 @@ fn render_biome_single_view(
         world.desert_erg.as_ref(),
         &world.highway,
         &world.weather,
+        &world.pbr_materials,
         &world.heightfield,
         world.water_z_m,
         Some(&shadow_map),
@@ -4937,16 +5712,54 @@ impl MeshProto {
     }
 }
 
+/// Build per-frame physical LUT aerial perspective with cloud-shadow light shafts, optionally
+/// adding low-altitude Saharan/desert dust aerosol for arid fair-weather scenes.
 #[inline]
-fn filmic_tonemap_linear_u8(lin: f32) -> u8 {
-    // True linear-space Narkowicz ACES filmic curve with exact sRGB OETF!
-    let y = (lin * (2.51 * lin + 0.03)) / (lin * (2.43 * lin + 0.59) + 0.14);
-    let s = y.clamp(0.0, 1.0).powf(1.0 / 2.2);
-    (s * 255.0 + 0.5) as u8
+fn scene_aerial(
+    weather: &WorldWeather,
+    sky: &SkyState,
+    lighting: &SurfaceLighting,
+    desert_dust: bool,
+) -> AerialPerspective {
+    let ap = weather.aerial_perspective(sky, lighting);
+    if desert_dust {
+        ap.with_ground_dust(0.14, decode_display([0.91, 0.85, 0.74]))
+    } else {
+        ap
+    }
 }
 
-/// Resolve an internal `(pw * ssaa) × (ph * ssaa)` buffer into `pw × ph` sRGB RGBA pixels using
-/// true linear-light `2×2` supersample averaging before Narkowicz ACES filmic tonemapping!
+/// Lens vignette strength: linear light at the panel corners is scaled by `1 - LENS_VIGNETTE`.
+const LENS_VIGNETTE: f32 = 0.45;
+
+/// Vignette factor for pixel `(px, py)` of a `w × h` panel, falling off with the squared radius.
+#[inline]
+fn lens_vignette(px: usize, py: usize, w: usize, h: usize) -> f32 {
+    let nx = 2.0 * (px as f32 + 0.5) / w.max(1) as f32 - 1.0;
+    let ny = 2.0 * (py as f32 + 0.5) / h.max(1) as f32 - 1.0;
+    1.0 - LENS_VIGNETTE * 0.5 * (nx * nx + ny * ny)
+}
+
+/// Linear HDR RGB to display bytes through the shared ACES fit (desaturates bright saturated
+/// colours like Unreal's filmic tonemapper), gamma 2.2, and subtle deterministic film grain.
+#[inline]
+fn filmic_tonemap_rgb_u8(lin: Vec3, vignette: f32, px: usize, py: usize, dst: &mut [u8]) {
+    let t = aces_filmic((lin * vignette).to_array());
+    let g = [
+        t[0].max(0.0).powf(1.0 / 2.2),
+        t[1].max(0.0).powf(1.0 / 2.2),
+        t[2].max(0.0).powf(1.0 / 2.2),
+    ];
+    let luma = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
+    let grain = film_grain_delta(px, py, luma, DEFAULT_FILM_GRAIN);
+    for c in 0..3 {
+        dst[c] = ((g[c] + grain).clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    }
+}
+
+/// Resolve an internal `(pw * ssaa) × (ph * ssaa)` linear HDR buffer into `pw × ph` sRGB RGBA
+/// pixels: `2×2` linear supersample box filter, energy-conserving multi-scale HDR bloom, lens
+/// vignette, ACES filmic tonemap, gamma 2.2, and subtle photographic grain.
 fn blit_ssaa_filmic(
     buf: &[[f32; 3]],
     src_w: usize,
@@ -4958,16 +5771,13 @@ fn blit_ssaa_filmic(
     panel_w: usize,
     panel_h: usize,
 ) {
+    let mut resolved = vec![Vec3::ZERO; panel_w * panel_h];
     if ssaa <= 1 {
         for py in 0..panel_h {
             let s_row = py * src_w;
-            let d_row = (dst_y0 + py) * dst_w + dst_x0;
+            let p_row = py * panel_w;
             for px in 0..panel_w {
-                let c = buf[s_row + px];
-                let off = (d_row + px) * 4;
-                dst_rgba[off] = filmic_tonemap_linear_u8(c[0].clamp(0.0, 1.45).powf(2.2) * 1.18);
-                dst_rgba[off + 1] = filmic_tonemap_linear_u8(c[1].clamp(0.0, 1.45).powf(2.2) * 1.18);
-                dst_rgba[off + 2] = filmic_tonemap_linear_u8(c[2].clamp(0.0, 1.45).powf(2.2) * 1.18);
+                resolved[p_row + px] = Vec3::from_array(buf[s_row + px]).max(Vec3::ZERO);
             }
         }
     } else {
@@ -4975,24 +5785,27 @@ fn blit_ssaa_filmic(
             let sy0 = py * 2;
             let r0 = sy0 * src_w;
             let r1 = (sy0 + 1) * src_w;
-            let d_row = (dst_y0 + py) * dst_w + dst_x0;
+            let p_row = py * panel_w;
             for px in 0..panel_w {
                 let sx0 = px * 2;
-                let c00 = buf[r0 + sx0];
-                let c10 = buf[r0 + sx0 + 1];
-                let c01 = buf[r1 + sx0];
-                let c11 = buf[r1 + sx0 + 1];
-                let off = (d_row + px) * 4;
-                for ch in 0..3 {
-                    let lin = 0.25
-                        * (c00[ch].clamp(0.0, 1.45).powf(2.2)
-                            + c10[ch].clamp(0.0, 1.45).powf(2.2)
-                            + c01[ch].clamp(0.0, 1.45).powf(2.2)
-                            + c11[ch].clamp(0.0, 1.45).powf(2.2))
-                        * 1.18;
-                    dst_rgba[off + ch] = filmic_tonemap_linear_u8(lin);
-                }
+                let c00 = Vec3::from_array(buf[r0 + sx0]).max(Vec3::ZERO);
+                let c10 = Vec3::from_array(buf[r0 + sx0 + 1]).max(Vec3::ZERO);
+                let c01 = Vec3::from_array(buf[r1 + sx0]).max(Vec3::ZERO);
+                let c11 = Vec3::from_array(buf[r1 + sx0 + 1]).max(Vec3::ZERO);
+                resolved[p_row + px] = (c00 + c10 + c01 + c11) * 0.25;
             }
+        }
+    }
+
+    apply_hdr_bloom(&mut resolved, panel_w, panel_h, BloomParams::default());
+
+    for py in 0..panel_h {
+        let p_row = py * panel_w;
+        let d_row = (dst_y0 + py) * dst_w + dst_x0;
+        for px in 0..panel_w {
+            let off = (d_row + px) * 4;
+            let v = lens_vignette(px, py, panel_w, panel_h);
+            filmic_tonemap_rgb_u8(resolved[p_row + px], v, px, py, &mut dst_rgba[off..off + 3]);
         }
     }
 }
@@ -5196,6 +6009,7 @@ pub fn render_weather_fjord_4way_png(cell_w: usize, cell_h: usize, seed: u64) ->
     let rh = ch * ssaa;
     let mut rgba = vec![255u8; total_w * total_h * 4];
 
+    let fjord_pbr = PbrMaterialLibrary::default_shared();
     for (qi, (preset, label)) in presets.iter().enumerate() {
         let mut weather = WorldWeather::from_preset(*preset, seed);
         if *preset == WeatherPreset::Fair {
@@ -5208,6 +6022,7 @@ pub fn render_weather_fjord_4way_png(cell_w: usize, cell_h: usize, seed: u64) ->
             None,
             &highway,
             &weather,
+            &fjord_pbr,
             &hf,
             water_z,
             None,
@@ -5276,5 +6091,113 @@ mod tests {
         let fjord = render_weather_fjord_4way_png(240, 160, 42);
         assert_eq!(&fjord[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
         assert!(fjord.len() > 4096);
+    }
+
+    #[test]
+    fn terrain_pbr_horizon_ao_and_soft_sun_shadows_behave_physically() {
+        let weather = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        let lighting = weather.surface_lighting();
+        let nrm = Vec3::Z;
+        let sun = Vec3::new(0.8, 0.0, 0.6).normalize();
+        let view = Vec3::new(-0.8, 0.0, 0.6).normalize(); // mirror reflection angle
+        let rd = -view;
+        let alb = Vec3::splat(0.18);
+
+        // 1. Rough GGX specular: smoother wet ground reflects a stronger specular peak than matte turf.
+        let smooth_lit = terrain_pbr_radiance(
+            alb, 0.35, nrm, view, sun, rd, lighting.sun_irradiance, 1.0, &lighting, 1.0,
+        );
+        let matte_lit = terrain_pbr_radiance(
+            alb, 0.88, nrm, view, sun, rd, lighting.sun_irradiance, 1.0, &lighting, 1.0,
+        );
+        assert!(
+            smooth_lit.x > matte_lit.x * 1.15,
+            "wet/smooth terrain must have stronger specular highlight: smooth={smooth_lit:?}, matte={matte_lit:?}"
+        );
+
+        // Shadowed terrain scales linearly with sky_ao (horizon AO).
+        let open_sh = terrain_pbr_radiance(
+            alb, 0.85, nrm, view, sun, rd, lighting.sun_irradiance, 0.0, &lighting, 1.0,
+        );
+        let valley_sh = terrain_pbr_radiance(
+            alb, 0.85, nrm, view, sun, rd, lighting.sun_irradiance, 0.0, &lighting, 0.5,
+        );
+        assert!((valley_sh.x / open_sh.x - 0.5).abs() < 1e-4);
+
+        // 2. Horizon AO: flat heightfield gives 1.0, deep bowl gives < 0.75.
+        let profile = biome_profile(WwfBiome::TemperateConifer, DesertSubBiome::Scrub);
+        let highway = BiomeHighway::for_profile(&profile, Some(false));
+        let n = 65usize;
+        let cell = 8.0f32;
+        let half = cell * (n - 1) as f32 * 0.5;
+        let mut flat_hf = HeightField::new(n, n, cell, 1);
+        flat_hf.origin_xy = [-half, -half];
+        let ao_flat = terrain_horizon_ao(
+            &profile, None, &highway, &flat_hf, None, Vec3::ZERO, Vec3::Z, 50.0, 0.0, 1, true,
+        );
+        assert!((ao_flat - 1.0).abs() < 1e-4, "flat plane should have ao=1.0, got {ao_flat}");
+
+        let mut bowl_hf = HeightField::new(n, n, cell, 1);
+        bowl_hf.origin_xy = [-half, -half];
+        for y in 0..n {
+            for x in 0..n {
+                let wx = -half + x as f32 * cell;
+                let wy = -half + y as f32 * cell;
+                let r = wx.hypot(wy);
+                bowl_hf.set(x, y, (r * 0.75).min(120.0));
+            }
+        }
+        let ao_bowl = terrain_horizon_ao(
+            &profile, None, &highway, &bowl_hf, None, Vec3::ZERO, Vec3::Z, 50.0, 0.0, 1, true,
+        );
+        assert!(ao_bowl < 0.75, "deep bowl should be strongly horizon-occluded, got {ao_bowl}");
+
+        // 3. Soft sun shadows: ridge well above sun ray casts full umbra (0.0), open flat gives 1.0.
+        let sh_open = terrain_sun_shadow_inf(
+            &profile, None, &highway, &weather, &flat_hf, None, Vec3::new(0.0, 0.0, 1.0), sun, false, 0.5, 1, true,
+        );
+        assert!((sh_open - 1.0).abs() < 1e-4, "flat terrain should be fully lit: {sh_open}");
+        let low_sun = Vec3::new(1.0, 0.0, 0.3).normalize();
+        let sh_umbra = terrain_sun_shadow_inf(
+            &profile, None, &highway, &weather, &bowl_hf, None, Vec3::new(0.0, 0.0, 1.0), low_sun, false, 0.5, 1, true,
+        );
+        assert!(sh_umbra < 0.02, "steep bowl wall blocking low sun should cast full umbra: {sh_umbra}");
+    }
+
+    #[test]
+    fn coastal_headland_biome_renders_open_ocean_waves_and_animates() {
+        assert_eq!(WwfBiome::parse("15_coastal_headland"), Some(WwfBiome::CoastalHeadland));
+        assert_eq!(WwfBiome::parse("headland"), Some(WwfBiome::CoastalHeadland));
+
+        let mut w0 = WorldWeather::from_preset(WeatherPreset::Fair, 42);
+        w0.wind_mps = 8.5;
+        w0.time_s = 0.0;
+        let mut w1 = w0.clone();
+        w1.time_s = 12.0;
+
+        // Wave spectrum moves over time, produces unit normals, and generates surf foam in shallows.
+        let s0 = eval_ocean_surface(120.0, 220.0, 180.0, 22.0, &w0, 42);
+        let s1 = eval_ocean_surface(120.0, 220.0, 180.0, 22.0, &w1, 42);
+        assert!((s0.normal.length() - 1.0).abs() < 1e-4);
+        assert!(
+            (s0.height_m - s1.height_m).abs() > 0.01 || (s0.normal - s1.normal).length() > 0.01,
+            "ocean wave spectrum must animate with time_s"
+        );
+        let surf = eval_ocean_surface(42.0, 10.0, 120.0, 0.5, &w0, 42);
+        assert!(surf.foam > 0.1, "shallow shoreline must generate surf foam, got {}", surf.foam);
+
+        // Full biome world builds cleanly with water_z and renders a valid street+air PNG.
+        let params = BiomeWorldParams {
+            biome: WwfBiome::CoastalHeadland,
+            weather_preset: WeatherPreset::Fair,
+            grid_size: 65,
+            tex_res: 128,
+            seed: 42,
+            ..Default::default()
+        };
+        let world = build_composed_biome_world("headland_test", &params);
+        assert!(world.water_z_m.is_some(), "CoastalHeadland must have ocean water_z_m");
+        let png = render_biome_street_air_png(&world, 128, 72);
+        assert!(png.len() > 2000 && &png[0..4] == b"\x89PNG");
     }
 }

@@ -250,6 +250,7 @@ fn fuzz_200_randomized_trees_across_all_species_ages_strata_seasons_and_heights(
             blueprint: None,
             dual_view: None,
             snow_load: 0.0,
+            scots_pine_habit: None,
         };
 
         let flora = generate_flora(&params);
@@ -386,6 +387,7 @@ fn fuzz_scots_pine_blueprint_guidance_edge_cases() {
             blueprint: Some(bp.clone()),
             dual_view: None,
             snow_load: 0.0,
+            scots_pine_habit: None,
         };
         let flora = generate_flora(&params);
         assert!(flora.wood_manifold.is_watertight(), "bp {idx} not watertight");

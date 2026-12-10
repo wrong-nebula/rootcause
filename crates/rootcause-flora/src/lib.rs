@@ -24,6 +24,7 @@ pub use leaf3d::{
     rasterize_superformula_leaf_texture, GeneratedLeaf3D, LeafMargin, LeafPreset, LeafVenation,
     SuperformulaParams, VeinSegment,
 };
+pub use species::scots_pine::ScotsPineHabit;
 pub use species::{BlueprintGuide, BranchGuide, CanopyLobe, ForestStratum, LeafMode, TreeParams};
 
 use glam::Vec3;
@@ -411,6 +412,27 @@ pub(crate) fn enforce_allometry_and_pipe_model(
     density_kg_m3: f32,
     min_safety: f32,
 ) {
+    enforce_allometry_with_junction_margin(
+        segments,
+        pipe_exponent,
+        youngs_modulus_pa,
+        density_kg_m3,
+        min_safety,
+        1.03,
+    );
+}
+
+/// As [`enforce_allometry_and_pipe_model`], with the factor a parent's base radius must exceed
+/// its children's pipe sum by. The preset `1.03` compounds along an axis, so a skeleton with many
+/// short trunk segments needs `1.0` to keep its taper.
+pub(crate) fn enforce_allometry_with_junction_margin(
+    segments: &mut [BranchSegment],
+    pipe_exponent: f32,
+    youngs_modulus_pa: f32,
+    density_kg_m3: f32,
+    min_safety: f32,
+    junction_margin: f32,
+) {
     let n = segments.len();
     if n == 0 {
         return;
@@ -470,7 +492,7 @@ pub(crate) fn enforce_allometry_and_pipe_model(
             let pipe_r = pipe_model_radius(&child_radii, pipe_exponent);
             let max_child_r = child_radii.iter().copied().fold(0.0f32, f32::max);
             segments[u].r_tip = segments[u].r_tip.max(max_child_r * 0.96);
-            segments[u].r_base = segments[u].r_base.max(pipe_r * 1.03).max(segments[u].r_tip * 1.04);
+            segments[u].r_base = segments[u].r_base.max(pipe_r * junction_margin).max(segments[u].r_tip * 1.04);
         }
 
         // McMahon elastic-similarity minimum base radius for effective subtree reach

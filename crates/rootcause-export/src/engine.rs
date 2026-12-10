@@ -9,10 +9,10 @@ use crate::{
     render_biome_street_air_png, render_ecosystem_map_png, render_lookdev_6frame_sheet,
     render_neural_clouds_png, render_quad_studio_png, render_snow_diagnostic_png,
     render_terrain_diagnostic_png, render_water_diagnostic_png, render_weather_fjord_4way_png,
-    render_wind_contact_sheet_png, BiomeWorldParams, ExportedImpostorBundle,
+    render_wind_contact_sheet_png, sky_shader_for_target, BiomeWorldParams, ExportedImpostorBundle,
     ExportedSmartImposterBundle, GeneratedBiomeWorld, GlbMetadata, PivotPainter2Bundle,
-    PrebakedTerrainPbr, SMART_IMPOSTOR_GLSL, SMART_IMPOSTOR_HLSL, SMART_IMPOSTOR_MSL,
-    SMART_IMPOSTOR_WGSL,
+    PrebakedTerrainPbr, GODOT4_SKY_GDSHADER, SMART_IMPOSTOR_GLSL, SMART_IMPOSTOR_HLSL,
+    SMART_IMPOSTOR_MSL, SMART_IMPOSTOR_WGSL, THREEJS_SKY_GLSL,
 };
 #[cfg(not(target_arch = "wasm32"))]
 use crate::{
@@ -22,7 +22,7 @@ use crate::{
 use rootcause_atmo::{
     build_grassi_cloud_mlp_512mac, build_impostor_relight_mlp, build_snow_sss_mlp,
     simulate_snow_field, GeneratedNeuralClouds, GeneratedSnowField, NeuralCloudParams,
-    SnowFieldParams, WeatherPreset,
+    PhysicalSkyExport, SnowFieldParams, WeatherPreset, WorldWeather,
 };
 use rootcause_core::{
     apply_hypbr_card, build_lod_chain, hypbr_llms_txt, lookup_hypbr_card, parse_pipe, EngineTarget,
@@ -644,6 +644,12 @@ impl RootcauseSession {
                     .as_ref()
                     .ok_or_else(|| format!("asset `{target_name}` is not a terrain asset"))?;
                 let (_, min_z, max_z, ue5_z_scale) = ter.heightfield.encode_r16();
+                let pbr_lib = rec
+                    .atmo
+                    .as_ref()
+                    .and_then(|a| a.biome_world.as_deref())
+                    .map(|bw| bw.pbr_materials.clone())
+                    .or_else(|| ter.pbr.as_ref().map(|_| crate::PbrMaterialLibrary::default_shared()));
                 Ok(json!({
                     "name": rec.name,
                     "grid": [ter.heightfield.width, ter.heightfield.height],
@@ -670,7 +676,13 @@ impl RootcauseSession {
                         "max_talus_m": m.max_talus_m,
                         "mean_delta_m": m.mean_delta_m
                     })),
-                    "pbr_texture_res": ter.pbr.as_ref().map(|p| p.albedo.width)
+                    "pbr_texture_res": ter.pbr.as_ref().map(|p| p.albedo.width),
+                    "pbr_materials": pbr_lib.as_ref().map(|lib| json!({
+                        "source_dir": lib.source_dir(),
+                        "scanned_slots": lib.scanned_slot_count(),
+                        "total_slots": crate::PbrMaterialSlot::ALL.len(),
+                        "slots": lib.slot_infos()
+                    }))
                 }))
             }
             "geology" => {
@@ -713,8 +725,14 @@ impl RootcauseSession {
                     "snow": atmo.snow.as_ref().map(|s| &s.report),
                     "clouds": atmo.clouds.as_ref().map(|c| &c.report),
                     "water": atmo.water.as_ref().map(|w| &w.report),
-                    "road": atmo.road.as_ref().map(|r| &r.report)
+                    "road": atmo.road.as_ref().map(|r| &r.report),
+                    "sky": asset_sky_export(rec, self.current.target)
                 }))
+            }
+            "sky" => {
+                let sky = asset_sky_export(rec, self.current.target)
+                    .ok_or_else(|| format!("asset `{target_name}` has no physical sky/weather state"))?;
+                serde_json::to_value(&sky).map_err(|e| format!("sky serialization error: {e}"))
             }
             "water" => {
                 let water = rec
@@ -746,7 +764,7 @@ impl RootcauseSession {
                 }))
             }
             other => Err(format!(
-                "unknown inspect detail `{other}` — use summary, biomech, impostor, skeleton, terrain, geology, ecology, atmosphere, lookdev, materials, list, spec, or gbnf"
+                "unknown inspect detail `{other}` — use summary, biomech, impostor, skeleton, terrain, geology, ecology, atmosphere, sky, lookdev, materials, list, spec, or gbnf"
             )),
         }
     }
@@ -1177,6 +1195,18 @@ impl RootcauseSession {
             "impostor_relight_wgsl" => Ok(build_impostor_relight_mlp()
                 .emit_wgsl("eval_impostor_relight_mlp")
                 .into_bytes()),
+            "sky_json" => {
+                let sky = asset_sky_export(rec, target)
+                    .ok_or_else(|| format!("asset `{name}` has no physical sky/weather state"))?;
+                serde_json::to_vec_pretty(&sky).map_err(|e| format!("sky json error: {e}"))
+            }
+            "threejs_sky_glsl" => Ok(THREEJS_SKY_GLSL.as_bytes().to_vec()),
+            "godot4_sky_gdshader" => Ok(GODOT4_SKY_GDSHADER.as_bytes().to_vec()),
+            "sky_shader" => sky_shader_for_target(target)
+                .map(|(_, src)| src.as_bytes().to_vec())
+                .ok_or_else(|| {
+                    format!("target `{target:?}` drives native sky components from `sky_json` without a custom shader")
+                }),
             "street_air_png" => {
                 let bw = rec
                     .atmo
@@ -1564,6 +1594,29 @@ impl RootcauseSession {
                         written.push(p.display().to_string());
                     }
                 }
+                "sky_json" => {
+                    if let Some(sky) = asset_sky_export(rec, target) {
+                        let p = out_dir.join(format!("{name}_sky.json"));
+                        let bytes = serde_json::to_vec_pretty(&sky)
+                            .map_err(|e| format!("sky json error: {e}"))?;
+                        std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+                        written.push(p.display().to_string());
+                    }
+                }
+                "sky" => {
+                    if let Some(sky) = asset_sky_export(rec, target) {
+                        let p = out_dir.join(format!("{name}_sky.json"));
+                        let bytes = serde_json::to_vec_pretty(&sky)
+                            .map_err(|e| format!("sky json error: {e}"))?;
+                        std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+                        written.push(p.display().to_string());
+                        if let Some((sh_name, sh_src)) = sky_shader_for_target(target) {
+                            let ps = out_dir.join(sh_name);
+                            std::fs::write(&ps, sh_src).map_err(|e| e.to_string())?;
+                            written.push(ps.display().to_string());
+                        }
+                    }
+                }
                 "world_bundle" => {
                     for sub in [
                         "glb",
@@ -1573,6 +1626,7 @@ impl RootcauseSession {
                         "snow_diag_png",
                         "water_diag_png",
                         "clouds_png",
+                        "sky",
                         "neural_wgsl",
                     ] {
                         let sub_files = self.export_asset_to_dir(name, out_dir, Some(target), &[sub.to_string()])?;
@@ -1599,6 +1653,36 @@ impl RootcauseSession {
 
         Ok(written)
     }
+}
+
+/// Derive the cross-engine [`PhysicalSkyExport`] payload for any asset carrying physical
+/// weather (`biome_world`), neural volumetric clouds, or snowpack lighting.
+fn asset_sky_export(rec: &AssetRecord, target: EngineTarget) -> Option<PhysicalSkyExport> {
+    let atmo = rec.atmo.as_ref()?;
+    if let Some(bw) = atmo.biome_world.as_deref() {
+        return Some(bw.weather.to_sky_export(target));
+    }
+    if let Some(clouds) = atmo.clouds.as_ref() {
+        let mut w = WorldWeather::from_preset(WeatherPreset::Fair, rec.seed);
+        w.cloud_cover = (clouds.report.cloud_coverage_pct / 100.0).clamp(0.0, 1.0);
+        w.sun_elev_deg = clouds.sun_dir.z.clamp(-1.0, 1.0).asin().to_degrees().clamp(-12.0, 89.0);
+        w.sun_az_deg = clouds.sun_dir.y.atan2(clouds.sun_dir.x).to_degrees().rem_euclid(360.0);
+        w.refresh_physical_sky();
+        return Some(w.to_sky_export(target));
+    }
+    if let Some(snow) = atmo.snow.as_ref() {
+        let preset = if snow.report.lighting.whiteout_extinction_m < 250.0 {
+            WeatherPreset::FogWhiteout
+        } else {
+            WeatherPreset::WinterSnow
+        };
+        let mut w = WorldWeather::from_preset(preset, rec.seed);
+        w.snow_load = (snow.report.snow_covered_pct / 100.0).clamp(0.0, 1.0);
+        w.fog_density = (1.0 / snow.report.lighting.whiteout_extinction_m.max(20.0)).clamp(0.00042, 0.02);
+        w.refresh_physical_sky();
+        return Some(w.to_sky_export(target));
+    }
+    None
 }
 
 fn evaluate_pipeline(
@@ -1734,6 +1818,9 @@ fn evaluate_pipeline(
     }
     if let Some(sl) = head.kw("snow_load").and_then(|v| v.as_f32()) {
         params.snow_load = sl.clamp(0.0, 1.0);
+    }
+    if !annual {
+        params.scots_pine_habit = scots_pine_habit(head, species)?;
     }
 
     if annual {
@@ -3017,6 +3104,26 @@ fn evaluate_road_pipeline(
     })
 }
 
+/// Sky overrides shared by the `biome_world` head and its `weather` stage: `cloud_cover`,
+/// `mid_cover`, `high_cover` (`0..=1`), `haze` and `time_s` (seconds; clouds drift and evolve).
+fn apply_biome_sky_kwargs(params: &mut BiomeWorldParams, stage: &rootcause_core::dsl::StageCall) {
+    if let Some(c) = stage.kw("cloud_cover").and_then(|v| v.as_f32()) {
+        params.cloud_cover_override = Some(c);
+    }
+    if let Some(c) = stage.kw("mid_cover").and_then(|v| v.as_f32()) {
+        params.mid_cover_override = Some(c);
+    }
+    if let Some(c) = stage.kw("high_cover").and_then(|v| v.as_f32()) {
+        params.high_cover_override = Some(c);
+    }
+    if let Some(h) = stage.kw("haze").and_then(|v| v.as_f32()) {
+        params.haze_override = Some(h);
+    }
+    if let Some(t) = stage.kw("time_s").and_then(|v| v.as_f32()) {
+        params.time_s = t;
+    }
+}
+
 fn evaluate_biome_world_pipeline(
     name: &str,
     pipeline: &Pipeline,
@@ -3065,12 +3172,22 @@ fn evaluate_biome_world_pipeline(
     if let Some(r) = head.kw("road").and_then(|v| v.as_bool()) {
         params.road_override = Some(r);
     }
+    if let Some(pbr_dir) = head.kw("pbr_dir").and_then(|v| v.as_str()) {
+        params.pbr_dir = Some(pbr_dir.to_string());
+    }
     if let Some(w) = head.kw("wind_mps").and_then(|v| v.as_f32()) {
         params.wind_mps_override = Some(w);
     }
     if let Some(sl) = head.kw("snow_load").and_then(|v| v.as_f32()) {
         params.snow_load_override = Some(sl);
     }
+    if let Some(e) = head.kw("sun_elev").and_then(|v| v.as_f32()) {
+        params.sun_elev_override = Some(e);
+    }
+    if let Some(az) = head.kw("sun_az").and_then(|v| v.as_f32()) {
+        params.sun_az_override = Some(az);
+    }
+    apply_biome_sky_kwargs(&mut params, head);
 
     for stage in &pipeline.stages[1..] {
         match stage.name.as_str() {
@@ -3089,6 +3206,13 @@ fn evaluate_biome_world_pipeline(
                 if let Some(sl) = stage.kw("snow_load").and_then(|v| v.as_f32()) {
                     params.snow_load_override = Some(sl);
                 }
+                if let Some(e) = stage.kw("sun_elev").and_then(|v| v.as_f32()) {
+                    params.sun_elev_override = Some(e);
+                }
+                if let Some(az) = stage.kw("sun_az").and_then(|v| v.as_f32()) {
+                    params.sun_az_override = Some(az);
+                }
+                apply_biome_sky_kwargs(&mut params, stage);
             }
             other => return Err(format!("unknown biome_world pipe stage `{other}`")),
         }
@@ -3160,6 +3284,41 @@ fn evaluate_biome_world_pipeline(
         lod_ratios: vec![1.0],
         lint: Vec::new(),
     })
+}
+
+/// `form="stand"` or any habit keyword selects the measured stand-grown Scots pine habit;
+/// `form="hero"` (the default) keeps the hand-drawn silhouette.
+fn scots_pine_habit(
+    head: &rootcause_core::dsl::StageCall,
+    species: SpeciesPreset,
+) -> Result<Option<rootcause_flora::ScotsPineHabit>, String> {
+    use rootcause_flora::ScotsPineHabit;
+    let form = head.kw("form").and_then(|v| v.as_str());
+    let keys: Vec<&str> = ScotsPineHabit::KEYWORDS
+        .iter()
+        .copied()
+        .filter(|k| head.kw(k).is_some())
+        .collect();
+    if form.is_none() && keys.is_empty() {
+        return Ok(None);
+    }
+    if species != SpeciesPreset::ScotsPine {
+        return Err("`form` and habit keywords apply only to tree(\"scots_pine\", ...)".into());
+    }
+    let mut habit = match form {
+        None | Some("stand") => ScotsPineHabit::default(),
+        Some("hero") if keys.is_empty() => return Ok(None),
+        Some("hero") => return Err("habit keywords need form=\"stand\"".into()),
+        Some(other) => return Err(format!("unknown scots_pine form `{other}` (hero or stand)")),
+    };
+    for k in keys {
+        let v = head
+            .kw(k)
+            .and_then(|v| v.as_f32())
+            .ok_or_else(|| format!("`{k}` must be a number"))?;
+        habit.set(k, v)?;
+    }
+    Ok(Some(habit))
 }
 
 #[cfg(test)]

@@ -41,7 +41,7 @@ CLI commands:
   rootcause gbnf                                       Print Rootcause-Pipe GBNF grammar for constrained decoding
   rootcause eval     <-e script | file.rcp> [options]  Evaluate Rootcause-Pipe script (+ optional --out glb,quad_png,...)
   rootcause jolteon  <-e script | file.rcp | --which>  Pipe GLB into external conductor/jolteon path tracer (no vendoring)
-  rootcause init-kit <godot4|unity|unreal5> [--out-dir] Scaffold drop-in game engine importer & Tangram 6+1 shader kit
+  rootcause init-kit <godot4|unity|unreal5|threejs|blender> [--out-dir] Scaffold drop-in game engine importer, sky & Tangram 6+1 shader kit
   rootcause batch    [--tiles NxM] [--jobs J] [--out-dir] Parallel multi-core streaming world-tile baker + seam audit
   rootcause mcp                                        Run 4-tool stdio MCP server (eval, inspect, tx, export)
   rootcause generate <species> [options]               Export .glb, 4-view _quad.png, _rig.json, manifest
@@ -520,6 +520,7 @@ fn main() {
             let mut script_opt: Option<String> = None;
             let mut out_dir = PathBuf::from("out");
             let mut out_formats: Vec<String> = Vec::new();
+            let mut target_override: Option<EngineTarget> = None;
             let mut i = 2usize;
             while i < args.len() {
                 match args[i].as_str() {
@@ -539,6 +540,18 @@ fn main() {
                         }
                         i += 2;
                     }
+                    "--target" => {
+                        if let Some(t) = args.get(i + 1) {
+                            match EngineTarget::parse(t) {
+                                Some(parsed) => target_override = Some(parsed),
+                                None => {
+                                    eprintln!("error: unknown --target `{t}`");
+                                    std::process::exit(2);
+                                }
+                            }
+                        }
+                        i += 2;
+                    }
                     path => {
                         match fs::read_to_string(path) {
                             Ok(s) => script_opt = Some(s),
@@ -554,13 +567,15 @@ fn main() {
             let script = match script_opt {
                 Some(s) => s,
                 None => {
-                    eprintln!("usage: rootcause eval <-e \"script\" | file.rcp> [--out glb,quad_png,...] [--out-dir ./out]");
+                    eprintln!("usage: rootcause eval <-e \"script\" | file.rcp> [--target unreal5|godot4|three_js|unity] [--out glb,quad_png,sky,...] [--out-dir ./out]");
                     std::process::exit(2);
                 }
             };
             let mut session = RootcauseSession::new();
             match session.eval_script(&script) {
                 Ok(mut report) => {
+                    let effective_target = target_override.unwrap_or(report.target);
+                    report.target = effective_target;
                     if !out_formats.is_empty() {
                         let want_manifest = out_formats.iter().any(|f| f == "manifest");
                         let per_asset_formats: Vec<String> = out_formats
@@ -571,7 +586,7 @@ fn main() {
                         let mut files = Vec::new();
                         for item in &report.changed {
                             if !per_asset_formats.is_empty() {
-                                match session.export_asset_to_dir(&item.name, &out_dir, None, &per_asset_formats) {
+                                match session.export_asset_to_dir(&item.name, &out_dir, Some(effective_target), &per_asset_formats) {
                                     Ok(f) => files.extend(f),
                                     Err(e) => {
                                         eprintln!("export error: {e}");
@@ -1235,8 +1250,16 @@ fn main() {
                     ("addons/rootcause/plugin.cfg", include_str!("../../../integrations/godot4/addons/rootcause/plugin.cfg")),
                     ("addons/rootcause/rootcause_world_importer.gd", include_str!("../../../integrations/godot4/addons/rootcause/rootcause_world_importer.gd")),
                     ("addons/rootcause/godot4_impostor.gdshader", include_str!("../../../shaders/godot4_impostor.gdshader")),
+                    ("addons/rootcause/godot4_sky.gdshader", include_str!("../../../shaders/godot4_sky.gdshader")),
                     ("addons/rootcause/smart_impostor_rt.rchit.glsl", SMART_IMPOSTOR_GLSL),
                     ("addons/rootcause/README.md", include_str!("../../../integrations/godot4/README.md")),
+                ],
+                "threejs" | "three_js" => vec![
+                    ("rootcause_sky.mjs", include_str!("../../../integrations/threejs/rootcause_sky.mjs")),
+                    ("threejs_sky.glsl", include_str!("../../../shaders/threejs_sky.glsl")),
+                    ("threejs_impostor.glsl", include_str!("../../../shaders/threejs_impostor.glsl")),
+                    ("threejs_water.glsl", include_str!("../../../shaders/threejs_water.glsl")),
+                    ("README.md", include_str!("../../../integrations/threejs/README.md")),
                 ],
                 "unity" => vec![
                     ("Runtime/RootcauseTangramForest.cs", include_str!("../../../integrations/unity/Runtime/RootcauseTangramForest.cs")),
@@ -1257,7 +1280,7 @@ fn main() {
                     ("README.md", include_str!("../../../integrations/blender/README.md")),
                 ],
                 _ => {
-                    eprintln!("usage: rootcause init-kit <godot4|unity|unreal5|blender> [--out-dir ./kit]");
+                    eprintln!("usage: rootcause init-kit <godot4|unity|unreal5|threejs|blender> [--out-dir ./kit]");
                     std::process::exit(2);
                 }
             };

@@ -41,6 +41,7 @@ pub enum BiomePreset {
     Mediterranean,
     Desert,
     Mangroves,
+    CoastalHeadland,
 }
 
 impl BiomePreset {
@@ -60,6 +61,7 @@ impl BiomePreset {
             WwfBiome::Mediterranean => Self::Mediterranean,
             WwfBiome::Desert => Self::Desert,
             WwfBiome::Mangroves => Self::Mangroves,
+            WwfBiome::CoastalHeadland => Self::CoastalHeadland,
         }
     }
 
@@ -79,6 +81,7 @@ impl BiomePreset {
             Self::Tundra => WwfBiome::Tundra,
             Self::Mediterranean => WwfBiome::Mediterranean,
             Self::Mangroves => WwfBiome::Mangroves,
+            Self::CoastalHeadland => WwfBiome::CoastalHeadland,
         }
     }
 

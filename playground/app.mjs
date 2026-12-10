@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RootcauseWorkerClient } from "../pkg/rootcause-worker.mjs";
+import { createRootcausePhysicalSky } from "../integrations/threejs/rootcause_sky.mjs";
 
 const PRESETS = [
   {
@@ -167,6 +168,12 @@ winter_alps = biome_world(biome="05_temperate_conifer", weather="winter_snow", s
     script: `units("m"); seed(42); target("three_js");
 taiga_64n = planet_tile(lat=64.0, lon=26.0, elev_m=240.0, weather="cloudy", grid_size=65, tex_res=256)`,
   },
+  {
+    id: "biome_coastal_headland",
+    label: "20. Coastal Headland — Physical Hillaire Sky + Basalt Sea Cliffs & Ocean",
+    script: `units("m"); seed(42); target("three_js");
+headland = biome_world(biome="15_coastal_headland", weather="fair", sun_elev=14.0, sun_az=200.0, size=65, tex_res=256)`,
+  },
 ];
 
 // DOM refs
@@ -243,6 +250,8 @@ let forestCutoutMode = "tangram_far1"; // "tangram_far1" | "tangram6" | "quad"
 let worldForestMaterials = [];
 let worldWaterMaterials = [];
 let smartImposterMaterials = [];
+let physicalSkyRig = null;
+let cachedSkyFragGlsl = null;
 let waterElapsedS = 0;
 let fpsFrames = 0;
 let fpsAccum = 0;
@@ -298,7 +307,43 @@ const gltfLoader = new GLTFLoader();
 let mixer = null;
 const clock = new THREE.Clock();
 
+function clearPhysicalSky() {
+  if (physicalSkyRig) {
+    physicalSkyRig.dispose();
+    physicalSkyRig = null;
+  }
+  scene.fog = null;
+}
+
+async function syncPhysicalSkyForAsset(name) {
+  if (!rc || !name) {
+    clearPhysicalSky();
+    return;
+  }
+  try {
+    const skyBytes = await rc.exportBytes(name, "sky_json");
+    const skyParams = JSON.parse(new TextDecoder().decode(skyBytes));
+    if (!cachedSkyFragGlsl) {
+      const shBytes = await rc.exportBytes(name, "threejs_sky_glsl");
+      cachedSkyFragGlsl = new TextDecoder().decode(shBytes);
+    }
+    if (physicalSkyRig) {
+      physicalSkyRig.applyParams(skyParams);
+    } else {
+      physicalSkyRig = createRootcausePhysicalSky(THREE, skyParams, cachedSkyFragGlsl, {
+        scene,
+        renderer,
+        sunLight,
+        hemiLight,
+      });
+    }
+  } catch {
+    clearPhysicalSky();
+  }
+}
+
 function applyEnvPreset(env) {
+  clearPhysicalSky();
   if (env === "clear_day") {
     scene.background = new THREE.Color(0x131b26);
     hemiLight.color.setHex(0xcbe2ff);
@@ -372,6 +417,9 @@ function animate() {
   controls.autoRotate = autoOrbit;
   controls.autoRotateSpeed = 1.3;
   controls.update();
+  if (physicalSkyRig) {
+    physicalSkyRig.update(dt, camera);
+  }
   renderer.render(scene, camera);
 
   fpsFrames += 1;
@@ -1791,7 +1839,7 @@ function renderTelemetry(info) {
 
   // Context-sensitive extra export button
   if (info.is_biome_world) {
-    currentExtraExport = { fmt: "rcsi_bin", ext: ".rcsi", label: "32B .rcsi Forest", mime: "application/octet-stream" };
+    currentExtraExport = { fmt: "sky_json", ext: "_sky.json", label: "Physical Sky JSON", mime: "application/json" };
   } else if (info.has_smart_impostor) {
     currentExtraExport = { fmt: "smart_impostor_json", ext: "_smart_impostor.json", label: "SmartImposter JSON", mime: "application/json" };
   } else if (info.ecology) {
@@ -1869,6 +1917,7 @@ async function selectAsset(name, refit = true) {
     const glbBytes = await rc.exportBytes(name, fmt);
     await loadGlbBytesIntoViewport(glbBytes, refit);
   }
+  await syncPhysicalSkyForAsset(name);
   updateDiagnosticsBar(info);
 }
 
