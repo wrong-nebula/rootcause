@@ -169,13 +169,13 @@ const GLARE_TAIL_RAD: f32 = 0.12;
 /// Upper-hemisphere sky light in clouds, including its multiple scattering (`0.5` = single).
 const AMBIENT_MS: f32 = 0.9;
 
-const CLOUD_G_FORWARD: f32 = 0.8;
-const CLOUD_G_BACK: f32 = -0.3;
-const CLOUD_LOBE_BLEND: f32 = 0.7;
-const CLOUD_OCTAVES: usize = 4;
-const CLOUD_MS_EXTINCTION: f32 = 0.4;
-const CLOUD_MS_SCATTERING: f32 = 0.7;
-const CLOUD_MS_PHASE: f32 = 0.5;
+pub(crate) const CLOUD_G_FORWARD: f32 = 0.8;
+pub(crate) const CLOUD_G_BACK: f32 = -0.3;
+pub(crate) const CLOUD_LOBE_BLEND: f32 = 0.7;
+pub(crate) const CLOUD_OCTAVES: usize = 4;
+pub(crate) const CLOUD_MS_EXTINCTION: f32 = 0.4;
+pub(crate) const CLOUD_MS_SCATTERING: f32 = 0.7;
+pub(crate) const CLOUD_MS_PHASE: f32 = 0.5;
 /// Asymmetry of cloud droplet scattering used for diffusion (Mie, visible).
 const CLOUD_DIFFUSE_G: f32 = 0.85;
 // Sun-shadow sample positions as fractions of the light path: dense near the point so billows a
@@ -188,7 +188,7 @@ const REFL_SKY_W: usize = 384;
 const REFL_SKY_H: usize = 96;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum CloudKind {
+pub(crate) enum CloudKind {
     /// Low cumulus or stratocumulus deck driven by `cloud_cover`.
     Low,
     /// Mid-level altocumulus floccus: patches and streets of small cells.
@@ -197,17 +197,17 @@ enum CloudKind {
     Cirrus,
 }
 
-struct CloudLayer {
-    kind: CloudKind,
-    base_km: f32,
-    thick_km: f32,
+pub(crate) struct CloudLayer {
+    pub(crate) kind: CloudKind,
+    pub(crate) base_km: f32,
+    pub(crate) thick_km: f32,
     /// Extinction at density 1, per km.
-    sigma_t: f32,
-    cumulus: bool,
+    pub(crate) sigma_t: f32,
+    pub(crate) cumulus: bool,
     /// Area fraction requested for the layer (`0..=1`).
-    cover: f32,
-    threshold: f32,
-    scale: f32,
+    pub(crate) cover: f32,
+    pub(crate) threshold: f32,
+    pub(crate) scale: f32,
 }
 
 struct CloudHit {
@@ -470,6 +470,14 @@ impl SurfaceLighting {
         top + (bot - top) * fv
     }
 
+    /// Second-order real spherical harmonic coefficients of exposed sky radiance (clouds included,
+    /// no solar disk), ordered `[L00, L1-1, L10, L11, L2-2, L2-1, L20, L21, L22]` in Z-up space.
+    #[inline]
+    #[must_use]
+    pub fn sh_coefficients(&self) -> [[f32; 3]; 9] {
+        self.sh.map(|v| v.to_array())
+    }
+
     /// Exposed radiance of a Lambertian surface: `albedo / π × (E_sun · sun_term + E_sky(n) · sky_vis)`.
     /// `sun_term` carries N·L and every sun shadow; `sky_vis` is ambient occlusion.
     #[inline]
@@ -536,7 +544,7 @@ fn reflection_cache() -> &'static Mutex<ReflectionCache> {
 
 /// Clear-air baseline for legacy `fog_density` (`Fair` preset); only density above this adds
 /// boundary-layer liquid water mist on top of the physical Rayleigh/Mie atmosphere.
-const CLEAR_FOG_BASELINE: f32 = 0.00042;
+pub(crate) const CLEAR_FOG_BASELINE: f32 = 0.00042;
 /// Maximum range (metres) of the local cloud-shadowed aerial perspective march; rays beyond this
 /// (extended ground horizon) continue through curved-Earth `BaseLuts::integrate`.
 const AERIAL_LOCAL_MAX_M: f32 = 8000.0;
@@ -964,7 +972,7 @@ impl WorldWeather {
 
     /// Wind speed (m/s) that carries a cloud layer: low clouds ride the boundary-layer wind,
     /// altocumulus the mid-troposphere, cirrus near the jet, each faster with the surface wind.
-    fn cloud_wind_mps(&self, kind: CloudKind) -> f32 {
+    pub(crate) fn cloud_wind_mps(&self, kind: CloudKind) -> f32 {
         let u = self.wind_mps.max(0.0);
         match kind {
             CloudKind::Low => 2.0 + 1.4 * u,
@@ -981,7 +989,7 @@ impl WorldWeather {
     }
 
     /// All active cloud layers, lowest first.
-    fn cloud_layers(&self) -> Vec<CloudLayer> {
+    pub(crate) fn cloud_layers(&self) -> Vec<CloudLayer> {
         let mut v = Vec::with_capacity(3);
         if let Some(l) = self.cloud_layer() {
             v.push(l);

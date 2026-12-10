@@ -64,7 +64,7 @@ twilight, sun below horizon). The author's stated method:
 Previews for this work should stay ≤ 512 px, and builds should run with `cargo build -j 4`, to keep
 the dev machine responsive.
 
-## Status (2026-12-09): steps 1–6 landed
+## Status (2026-12-10): steps 1–7 landed
 
 - **Atmosphere** — `crates/rootcause-atmo/src/atmosphere.rs`. Transmittance 256×64, multiple
   scattering 32×32, sky view 192×108, all in km with the Earth values above (Mie absorption is
@@ -194,6 +194,28 @@ is within about 15, still slightly less saturated at the top and warmer at the h
   animated over `time_s`, spatial group modulation, and distance anti-aliasing), capillary ripples,
   backlit turquoise crest subsurface scatter, wind-driven whitecaps, and rolling shoreline surf
   foam shaded physically under sun and sky.
+
+- **Engine export (step 7)** — `WorldWeather::to_sky_export(target)` (`crates/rootcause-atmo/src/sky_export.rs`)
+  serializes the full Hillaire 2020 atmosphere (planet/atmosphere radii, Rayleigh/Mie/ozone per-km
+  coefficients + UE5 `(normalized_rgb, scale)` pairs, scale heights, ozone tent, Mie `g`, ground
+  albedo), sun ephemeris (down to `-12°` twilight, solar disk angle, transmittance, sky SH9
+  irradiance, metered exposure), active cloud strata (base altitude, thickness, `σ_t`, cover,
+  per-layer wind speed, dual-lobe HG + Wrenninge octaves), and boundary-layer mist above clear-air
+  baseline into `*_sky.json` (exported via `--out sky` / `sky_json` / `world_bundle` and
+  `inspect(..., "sky")`).
+  - **Unreal Engine 5** (`integrations/unreal5/RootcauseWorldImport.py`): reads `*_sky.json` and
+    spawns/configures `SkyAtmosphere` (1:1 Hillaire parameters), `DirectionalLight`
+    (`bAtmosphereSunLight`, exact pitch/yaw rotator, solar disk angle, cloud shadows), `SkyLight`
+    (real-time capture), `VolumetricCloud` (combined layer bottom/height, trace distance, ground
+    albedo, per-layer plan), and `ExponentialHeightFog` (mist above clear-air baseline only).
+  - **Godot 4** (`integrations/godot4/addons/rootcause/rootcause_world_importer.gd` +
+    `shaders/godot4_sky.gdshader`): spawns `DirectionalLight3D` and `WorldEnvironment` backed by a
+    drop-in Hillaire 2020 + 3-layer volumetric cloud `shader_type sky` shader (with
+    `PhysicalSkyMaterial` fallback), ACES tonemapping, and aerial perspective/height fog.
+  - **Three.js** (`integrations/threejs/rootcause_sky.mjs` + `shaders/threejs_sky.glsl`, scaffolded
+    via `rootcause init-kit threejs` and wired into `playground/app.mjs`): builds the matching
+    Hillaire 2020 + 3-layer wind-advected cloud dome, syncs `DirectionalLight`, `HemisphereLight`,
+    `FogExp2`, and ACES Filmic exposure.
 
 What the reference still has that we do not: real textured PBR materials (the renderer's surface
 colours are still procedural rather than scanned/photogrammetry textures).

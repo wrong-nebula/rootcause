@@ -45,7 +45,9 @@ pub use pivot_painter::{
 };
 pub use png::{encode_rgb_png, encode_rgba_png};
 pub use render::{render_quad_studio_png, render_single_view_rgba, render_wind_contact_sheet_png};
-pub use shaders::impostor_shader_for_target;
+pub use shaders::{
+    impostor_shader_for_target, sky_shader_for_target, GODOT4_SKY_GDSHADER, THREEJS_SKY_GLSL,
+};
 pub use terrain_io::{
     export_heightfield_exr, export_terrain_rrim_png, export_terrain_splat_png,
     render_terrain_diagnostic_png,
@@ -309,5 +311,88 @@ mod tests {
         let png = render_quad_studio_png(&flora.mesh, "SCOTS_PINE SEED=42", 512);
         assert_eq!(&png[0..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
         assert!(png.len() > 2048);
+    }
+
+    #[test]
+    fn physical_sky_export_roundtrips_for_ue5_godot4_and_threejs() {
+        let mut session = RootcauseSession::new();
+        session
+            .eval_script(
+                r#"
+                seed(42);
+                target("unreal5");
+                coast = biome_world(
+                    biome="15_coastal_headland",
+                    weather="fair",
+                    sun_elev=-2.3,
+                    sun_az=200.0,
+                    haze=1.5,
+                    cloud_cover=0.35,
+                    mid_cover=0.25,
+                    high_cover=0.40,
+                    time_s=120.0,
+                    size=49,
+                    tex_res=128
+                )
+                "#,
+            )
+            .expect("eval biome_world");
+
+        let inspected = session.inspect(Some("coast"), "sky").expect("inspect sky");
+        assert_eq!(inspected["target"], "unreal5");
+        assert!((inspected["sun"]["elevation_deg"].as_f64().unwrap() - (-2.3)).abs() < 1e-3);
+        assert_eq!(inspected["clouds"]["layers"].as_array().unwrap().len(), 3);
+
+        for target in [EngineTarget::Unreal5, EngineTarget::Godot4, EngineTarget::ThreeJs] {
+            let bytes = session
+                .export_asset_bytes("coast", "sky_json", Some(target))
+                .expect("export sky_json");
+            let parsed: rootcause_atmo::PhysicalSkyExport =
+                serde_json::from_slice(&bytes).expect("valid PhysicalSkyExport JSON");
+            assert_eq!(parsed.target, target);
+            assert!((parsed.time_s - 120.0).abs() < 1e-4);
+            assert!((parsed.atmosphere.haze - 1.5).abs() < 1e-4);
+            assert!((parsed.atmosphere.bottom_radius_km - 6360.0).abs() < 1e-3);
+            assert_eq!(parsed.clouds.layers.len(), 3);
+        }
+
+        // Verify disk export writes `{name}_sky.json` + engine shader where applicable
+        let tmp_dir = std::env::temp_dir().join("rootcause_step7_sky_export_test");
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        let ue5_files = session
+            .export_asset_to_dir(
+                "coast",
+                &tmp_dir.join("ue5"),
+                Some(EngineTarget::Unreal5),
+                &["sky".to_string(), "manifest".to_string()],
+            )
+            .expect("ue5 sky export");
+        assert!(ue5_files.iter().any(|p| p.ends_with("coast_sky.json")));
+        assert!(ue5_files.iter().any(|p| p.ends_with("rootcause_manifest.json")));
+
+        let godot_files = session
+            .export_asset_to_dir(
+                "coast",
+                &tmp_dir.join("godot4"),
+                Some(EngineTarget::Godot4),
+                &["sky".to_string(), "manifest".to_string()],
+            )
+            .expect("godot4 sky export");
+        assert!(godot_files.iter().any(|p| p.ends_with("coast_sky.json")));
+        assert!(godot_files.iter().any(|p| p.ends_with("godot4_sky.gdshader")));
+
+        let three_files = session
+            .export_asset_to_dir(
+                "coast",
+                &tmp_dir.join("threejs"),
+                Some(EngineTarget::ThreeJs),
+                &["sky".to_string(), "manifest".to_string()],
+            )
+            .expect("threejs sky export");
+        assert!(three_files.iter().any(|p| p.ends_with("coast_sky.json")));
+        assert!(three_files.iter().any(|p| p.ends_with("threejs_sky.glsl")));
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

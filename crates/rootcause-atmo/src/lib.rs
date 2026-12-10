@@ -7,6 +7,7 @@ pub mod atmosphere;
 pub mod bloom;
 pub mod clouds;
 pub mod neural_mlps;
+pub mod sky_export;
 pub mod snow;
 pub mod weather;
 
@@ -15,6 +16,10 @@ pub use bloom::{apply_hdr_bloom, film_grain_delta, BloomParams, DEFAULT_FILM_GRA
 pub use clouds::{CloudFieldReport, GeneratedNeuralClouds, NeuralCloudParams};
 pub use neural_mlps::{
     build_grassi_cloud_mlp_512mac, build_impostor_relight_mlp, build_snow_sss_mlp, CompactMlp,
+};
+pub use sky_export::{
+    AtmosphereExport, CloudLayerExport, CloudsExport, FogExport, PhysicalSkyExport, SunExport,
+    SKY_EXPORT_SCHEMA_VERSION,
 };
 pub use snow::{
     simulate_snow_field, GeneratedSnowField, OvercastWhiteoutLighting, SnowFieldParams,

@@ -13,3 +13,9 @@
    - Imports `.glb` assets and enforces **Pivot Painter 2.0** `TC_HDR` + `TF_NEAREST` + `TMGS_NO_MIPMAPS` on `*_pp2_pos_idx.exr` & `*_pp2_dir_ext.exr`.
    - Lists `.r16` heightmaps (use the exact `ue5_z_scale_pct` reported by `rootcause inspect --detail terrain` when creating the UE5 Landscape).
    - Prepares `*_instances.csv` for **UE5 PCG Graph** (`Load DataTable` → `Static Mesh Spawner`) and `shaders/unreal5_impostor.hlsl` (`RC_DecodeTangram6` / `RC_DecodeFar1`) for foliage impostor LODs.
+   - Reads `*_sky.json` and automatically spawns/configures:
+     - **`SkyAtmosphere`** with 1:1 Hillaire 2020 Rayleigh, Mie, Chappuis ozone tent, ground albedo, and planet/atmosphere radii in km.
+     - **`DirectionalLight`** (`bAtmosphereSunLight = True`, exact sun pitch/yaw rotator from noon to twilight, `light_source_angle`, and cloud shadows).
+     - **`SkyLight`** with `real_time_capture = True`.
+     - **`VolumetricCloud`** with combined layer bottom altitude, height, trace distance, and per-layer coverage/phase/wind metadata.
+     - **`ExponentialHeightFog`** driven solely by boundary-layer mist above the clear-air baseline (no double-counting Rayleigh/Mie aerial perspective).
