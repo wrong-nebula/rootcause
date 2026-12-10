@@ -90,5 +90,47 @@ mod tests {
         assert!(clouds.report.cloud_coverage_pct > 5.0);
         let rgba = clouds.render_sky_preview_rgba(128, 96);
         assert_eq!(rgba.len(), 128 * 96 * 4);
+
+        // Verify the preview is NOT a uniform haze: clear sky and sunlit cumulus produce real contrast.
+        let mut min_luma = 255.0f32;
+        let mut max_luma = 0.0f32;
+        for px in rgba.chunks_exact(4) {
+            let l = 0.2126 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.0722 * px[2] as f32;
+            min_luma = min_luma.min(l);
+            max_luma = max_luma.max(l);
+        }
+        assert!(
+            max_luma - min_luma > 45.0,
+            "neural cloud preview collapsed to uniform haze: range {min_luma:.1}..{max_luma:.1}"
+        );
+
+        // Verify Colab-trained 512-MAC MLP tracks Step-3 physical raymarcher ground truth closely.
+        let mut rng = rootcause_core::DeterministicRng::new(12345);
+        let mut mae = [0.0f64; 3];
+        let mut n = 0usize;
+        for _ in 0..4000 {
+            let uvw = glam::Vec3::new(rng.next_f32(), rng.next_f32(), rng.next_f32());
+            if clouds.sample_mip(uvw, 0) < 0.03 {
+                continue;
+            }
+            let z = rng.range_f32(0.05, 1.0);
+            let r = (1.0 - z * z).sqrt();
+            let phi = rng.range_f32(0.0, std::f32::consts::TAU);
+            let view = glam::Vec3::new(r * phi.cos(), r * phi.sin(), z).normalize();
+            let desc = clouds.descriptor_13(uvw, view);
+            let pred = clouds.mlp.eval(&desc);
+            let gt = clouds.eval_step3_ground_truth(uvw, view);
+            for c in 0..3 {
+                mae[c] += (pred[c] - gt[c]).abs() as f64;
+            }
+            n += 1;
+        }
+        assert!(n >= 200, "insufficient occupied cloud samples: {n}");
+        let mae_sun = mae[0] / n as f64;
+        let mae_sky = mae[1] / n as f64;
+        let mae_gnd = mae[2] / n as f64;
+        assert!(mae_sun < 0.09, "trained MLP sun_multi_scatter MAE too high: {mae_sun:.4}");
+        assert!(mae_sky < 0.05, "trained MLP sky_ambient MAE too high: {mae_sky:.4}");
+        assert!(mae_gnd < 0.06, "trained MLP ground_bounce MAE too high: {mae_gnd:.4}");
     }
 }

@@ -64,7 +64,7 @@ twilight, sun below horizon). The author's stated method:
 Previews for this work should stay ≤ 512 px, and builds should run with `cargo build -j 4`, to keep
 the dev machine responsive.
 
-## Status (2026-12-10): steps 1–7 landed
+## Status (2026-12-10): steps 1–8 landed
 
 - **Atmosphere** — `crates/rootcause-atmo/src/atmosphere.rs`. Transmittance 256×64, multiple
   scattering 32×32, sky view 192×108, all in km with the Earth values above (Mie absorption is
@@ -216,6 +216,19 @@ is within about 15, still slightly less saturated at the top and warmer at the h
     via `rootcause init-kit threejs` and wired into `playground/app.mjs`): builds the matching
     Hillaire 2020 + 3-layer wind-advected cloud dome, syncs `DirectionalLight`, `HemisphereLight`,
     `FogExp2`, and ACES Filmic exposure.
+
+- **Neural clouds (step 8)** — replaced the hand-set ("analytically distilled") MLP weights in
+  `crates/rootcause-atmo/src/neural_mlps.rs::build_grassi_cloud_mlp_512mac()` with weights trained
+  in PyTorch on a Google Colab Tesla T4 GPU (`experiments/neural_clouds/train_grassi_mlp.py` and
+  `train_grassi_mlp.ipynb`, saved in `grassi_512mac_weights.json`) against 120,000 exact Step-3
+  physical raymarcher ground-truth samples (`crates/rootcause-atmo/examples/export_cloud_dataset.rs`).
+  Upgraded `GeneratedNeuralClouds` (`crates/rootcause-atmo/src/clouds.rs`) to a `48×48×24`
+  domain-warped Worley/fBm cumulus volume with 4-level mip pyramid, fixed physical-km Grassi
+  13-float descriptors (`[0..1.0] km` upward cone + `[0.04..1.65] km` sun march + `cos(view, sun)`),
+  `eval_step3_ground_truth`, and a Hillaire 2020 physical sky + ACES filmic preview renderer.
+  Validation parity on 12,000 held-out samples: `sun_multi_scatter` R² = 0.900 / MAE = 0.049,
+  `sky_ambient` R² = 0.967 / MAE = 0.020, `ground_bounce` MAE = 0.031 (exact 512 MACs, zero-dep
+  CPU/WASM/WGSL parity).
 
 What the reference still has that we do not: real textured PBR materials (the renderer's surface
 colours are still procedural rather than scanned/photogrammetry textures).

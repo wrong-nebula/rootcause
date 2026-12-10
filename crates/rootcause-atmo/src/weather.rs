@@ -167,7 +167,7 @@ const GLARE_TAIL: f32 = 0.05;
 const GLARE_TAIL_RAD: f32 = 0.12;
 
 /// Upper-hemisphere sky light in clouds, including its multiple scattering (`0.5` = single).
-const AMBIENT_MS: f32 = 0.9;
+pub(crate) const AMBIENT_MS: f32 = 0.9;
 
 pub(crate) const CLOUD_G_FORWARD: f32 = 0.8;
 pub(crate) const CLOUD_G_BACK: f32 = -0.3;
@@ -177,10 +177,10 @@ pub(crate) const CLOUD_MS_EXTINCTION: f32 = 0.4;
 pub(crate) const CLOUD_MS_SCATTERING: f32 = 0.7;
 pub(crate) const CLOUD_MS_PHASE: f32 = 0.5;
 /// Asymmetry of cloud droplet scattering used for diffusion (Mie, visible).
-const CLOUD_DIFFUSE_G: f32 = 0.85;
+pub(crate) const CLOUD_DIFFUSE_G: f32 = 0.85;
 // Sun-shadow sample positions as fractions of the light path: dense near the point so billows a
 // few tens of metres across shade each other, sparse further in.
-const CLOUD_SHADOW_TAPS: [f32; 8] = [0.012, 0.03, 0.06, 0.11, 0.19, 0.32, 0.52, 0.85];
+pub(crate) const CLOUD_SHADOW_TAPS: [f32; 8] = [0.012, 0.03, 0.06, 0.11, 0.19, 0.32, 0.52, 0.85];
 /// Coarser sun-shadow taps for the fast reflection march (same total optical path).
 const REFL_SHADOW_TAPS: [f32; 4] = [0.04, 0.14, 0.38, 0.85];
 /// Upper-hemisphere reflection sky LUT resolution (sub-degree azimuth and near-horizon elevation).
@@ -265,7 +265,7 @@ fn hash_unit(h: u64, slot: u32) -> f32 {
 
 /// Diffuse transmission through a scattering slab of optical depth `tau` (asymmetry `g = 0.85`).
 #[inline]
-fn diffuse_transmission(tau: f32) -> f32 {
+pub(crate) fn diffuse_transmission(tau: f32) -> f32 {
     1.0 / (1.0 + 0.75 * (1.0 - CLOUD_DIFFUSE_G) * tau.max(0.0))
 }
 
@@ -717,7 +717,7 @@ pub fn encode_display(lin: Vec3) -> [f32; 3] {
 
 /// Fast 3D inverted cellular Worley noise (`0.0` sharp billow crease .. `1.0` rounded cumulus dome).
 #[inline]
-fn worley3_billow(p: Vec3, seed: u64) -> f32 {
+pub(crate) fn worley3_billow(p: Vec3, seed: u64) -> f32 {
     let ix = p.x.floor() as i32;
     let iy = p.y.floor() as i32;
     let iz = p.z.floor() as i32;

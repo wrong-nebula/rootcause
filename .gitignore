@@ -4,4 +4,5 @@
 /out
 
 experiments/scots_pine_qsm/data/
+experiments/neural_clouds/cloud_dataset.bin
 __pycache__/
