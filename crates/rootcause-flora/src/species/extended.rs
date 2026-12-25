@@ -31,6 +31,7 @@ pub fn generate_extended(params: &TreeParams) -> GeneratedFlora {
         SpeciesPreset::Fern => generate_fern(params),
         SpeciesPreset::AlpineShrub => generate_alpine_shrub(params),
         SpeciesPreset::TussockGrass => generate_tussock_grass(params),
+        SpeciesPreset::LawnGrass => generate_lawn_grass(params),
         _ => unreachable!("handled by primary species modules"),
     }
 }
@@ -92,6 +93,14 @@ fn build_standard_tree_mesh(
 
     let mut fol_prim = MeshPrimitive::new(format!("{name_prefix}_foliage"), 1, true);
     let leafy_tips = if leaf_on { tips } else { &[] };
+    let conifer = matches!(
+        params.species,
+        SpeciesPreset::CoastalRedwood
+            | SpeciesPreset::NorwaySpruce
+            | SpeciesPreset::EuropeanLarch
+            | SpeciesPreset::ScotsPine
+            | SpeciesPreset::AlpineShrub
+    );
     for &(seg_id, pos, dir, size) in leafy_tips {
         // Cluster 4 intersecting/angled spray cards per terminal twig for rich, full botanical canopies
         let base_fwd = dir.normalize_or_zero();
@@ -99,34 +108,78 @@ fn build_standard_tree_mesh(
         let side = if side.length_squared() > 0.2 { side } else { Vec3::X };
         let up = side.cross(base_fwd).normalize_or_zero();
 
-        for cl in 0..4usize {
+        // conifers: 5 smaller pads tilted more steeply up/down so whorls read
+        // as drooping boughs; broadleaf: 14 overlapping clusters per tip:
+        // 6 smaller darker inner cards give the crown interior depth and
+        // 8 brighter outer cards keep the sunlit leaf silhouette
+        let n_cards = if conifer { 5usize } else { 14usize };
+        for cl in 0..n_cards {
+            let inner = !conifer && cl < 6;
             let t = rng.next_f32();
-            let tint = [
+            let base_tint = [
                 card_tint_a[0] + (card_tint_b[0] - card_tint_a[0]) * t,
                 card_tint_a[1] + (card_tint_b[1] - card_tint_a[1]) * t,
                 card_tint_a[2] + (card_tint_b[2] - card_tint_a[2]) * t,
+            ];
+            // per-card hue/value jitter (cool->warm) so each leaf cluster in a
+            // canopy differs instead of one flat painted colour; inner cards
+            // sit in shade (darker) to give the crown interior volume
+            let jit = if inner {
+                rng.range_f32(0.56, 0.84)
+            } else {
+                rng.range_f32(0.86, 1.16)
+            };
+            let warm = rng.range_f32(-0.05, 0.07);
+            let tint = [
+                (base_tint[0] * jit * (1.0 + warm)).clamp(0.0, 1.0),
+                (base_tint[1] * jit * (1.0 + 0.35 * warm)).clamp(0.0, 1.0),
+                (base_tint[2] * jit * (1.0 - 0.55 * warm)).clamp(0.0, 1.0),
                 1.0,
             ];
-            let yaw_off = (cl as f32 * 1.57) + rng.range_f32(-0.45, 0.45);
-            let fwd_c = (base_fwd * yaw_off.cos() + side * yaw_off.sin() + up * rng.range_f32(-0.22, 0.32))
+            let yaw_off = (cl as f32 * (TAU / n_cards as f32)) + rng.range_f32(-0.42, 0.42);
+            let (fwd_lo, fwd_hi, up_amp) = if conifer { (-0.42, 0.18, 0.62) } else { (-0.22, 0.32, 0.38) };
+            let fwd_c = (base_fwd * yaw_off.cos() + side * yaw_off.sin() + up * rng.range_f32(fwd_lo, fwd_hi))
                 .normalize_or_zero();
-            let up_c = (Vec3::Z + side * rng.range_f32(-0.38, 0.38)).normalize_or_zero();
-            let offset = (side * rng.range_f32(-0.14, 0.14)
-                + base_fwd * rng.range_f32(-0.14, 0.08)
-                + up * rng.range_f32(-0.10, 0.12))
+            let up_c = (Vec3::Z + side * rng.range_f32(-up_amp, up_amp)
+                + base_fwd * rng.range_f32(-0.18, 0.18))
+                .normalize_or_zero();
+            let (off_s, off_f, off_u) = if conifer {
+                (0.14, (-0.14, 0.08), 0.12)
+            } else if inner {
+                (0.07, (-0.07, 0.04), 0.07)
+            } else {
+                (0.16, (-0.14, 0.08), 0.12)
+            };
+            let offset = (side * rng.range_f32(-off_s, off_s)
+                + base_fwd * rng.range_f32(off_f.0, off_f.1)
+                + up * rng.range_f32(-off_u, off_u))
                 * size;
-            let sz_c = (size * rng.range_f32(0.84, 1.12)).min(1.42);
+            let sz_c = (size * rng.range_f32(if inner { 0.64 } else { 0.76 }, if inner { 0.90 } else { 1.04 }))
+                .min(if conifer { 1.02 } else { 1.15 });
+            // random roll around the card forward axis: breaks the repeated
+            // upright card orientation so canopy silhouettes read leafier
+            let roll = rng.range_f32(-0.85, 0.85);
+            let cross_up = fwd_c.cross(up_c).normalize_or_zero();
+            let up_roll = (up_c * roll.cos() + cross_up * roll.sin()).normalize_or_zero();
+            let _v0 = fol_prim.vertices.len();
             append_folded_spray_card(
                 &mut fol_prim,
                 pos + offset,
                 fwd_c,
-                up_c,
+                up_roll,
                 sz_c * 1.12,
                 sz_c * rng.range_f32(0.88, 1.08),
                 sz_c * 0.18,
                 tint,
                 seg_id as u16,
             );
+            // mirror the leaf spray UVs on ~40% of cards so the same atlas
+            // reads as a different cluster shape across the crown
+            if rng.next_u64() % 100 < 40 {
+                for _v in &mut fol_prim.vertices[_v0..] {
+                    _v.uv[0] = 1.0 - _v.uv[0];
+                }
+            }
         }
     }
 
@@ -221,22 +274,23 @@ fn generate_coastal_redwood(params: &TreeParams) -> GeneratedFlora {
         );
     }
 
-    // Conical spire of tiered horizontal-to-gently-drooping whorls from 28% height to apex
-    let whorls = 11usize;
+    // Conical spire of irregular drooping whorls from 26% height to apex
+    let whorls = 13usize;
     for w in 0..whorls {
-        let frac = 0.28 + 0.69 * (w as f32 / (whorls - 1) as f32);
+        let jf = rng.range_f32(-0.022, 0.022);
+        let frac = (0.26 + 0.72 * (w as f32 / (whorls - 1) as f32) + jf).clamp(0.24, 0.985);
         let seg_idx = ((frac * trunk_steps as f32).floor() as usize).min(trunk_steps - 1);
         let anchor = trunk_pts[seg_idx + 1];
         let cone_t = 1.0 - (frac - 0.25) / 0.75;
-        let limb_len = target_h * (0.07 + 0.16 * cone_t.powf(0.85));
-        let limbs_in_whorl = if w < 7 { 5 } else { 4 };
-        let phase = w as f32 * 0.72;
+        let limb_len = target_h * (0.07 + 0.16 * cone_t.powf(0.85)) * rng.range_f32(0.84, 1.16);
+        let limbs_in_whorl = if w < 8 { 6 } else { 5 };
+        let phase = w as f32 * 0.72 + rng.range_f32(-0.30, 0.30);
 
         for k in 0..limbs_in_whorl {
             let ang = phase + (k as f32 / limbs_in_whorl as f32) * TAU + rng.range_f32(-0.22, 0.22);
             let horiz = Vec3::new(ang.cos(), ang.sin(), 0.0);
-            let mid = anchor + horiz * (limb_len * 0.55) + Vec3::new(0.0, 0.0, -limb_len * 0.12);
-            let tip = anchor + horiz * limb_len + Vec3::new(0.0, 0.0, -limb_len * 0.04);
+            let mid = anchor + horiz * (limb_len * 0.55) + Vec3::new(0.0, 0.0, -limb_len * 0.20);
+            let tip = anchor + horiz * limb_len + Vec3::new(0.0, 0.0, -limb_len * 0.15 + rng.range_f32(-0.04, 0.04));
             let r_b = (limb_len * 0.055).max(0.032);
             let id1 = push_seg(
                 &mut segments,
@@ -260,9 +314,10 @@ fn generate_coastal_redwood(params: &TreeParams) -> GeneratedFlora {
                 false,
                 4.0,
             );
-            let pad = (limb_len * 0.34).clamp(0.55, 1.45);
-            tips.push((id1, mid, (horiz + Vec3::Z * 0.15).normalize(), pad * 0.90));
-            tips.push((id2, tip, (horiz + Vec3::Z * 0.22).normalize(), pad));
+            let pad = (limb_len * 0.34).clamp(0.55, 1.25);
+            tips.push((id1, anchor.lerp(mid, 0.62), (horiz + Vec3::Z * 0.05).normalize(), pad * 0.80));
+            tips.push((id1, mid, (horiz + Vec3::Z * 0.12).normalize(), pad * 0.90));
+            tips.push((id2, tip, (horiz + Vec3::Z * 0.18).normalize(), pad));
             // Real woody side feather twigs anchoring side needle pads cleanly
             let side = Vec3::new(-horiz.y, horiz.x, 0.0);
             let branch_hub = mid.lerp(tip, 0.52);
@@ -358,7 +413,7 @@ fn generate_silver_birch(params: &TreeParams) -> GeneratedFlora {
     }
 
     // Fine ascending limbs with gently drooping pendulous twig tips
-    let limb_count = 14usize;
+    let limb_count = 20usize;
     for k in 0..limb_count {
         let frac = 0.34 + 0.62 * (k as f32 / (limb_count - 1) as f32);
         let seg_idx = ((frac * steps as f32).floor() as usize).min(steps - 1);
@@ -398,13 +453,19 @@ fn generate_silver_birch(params: &TreeParams) -> GeneratedFlora {
         let sz = (len * 0.44).clamp(0.55, 1.55);
         tips.push((id2, tip, (horiz + Vec3::Z * 0.1).normalize(), sz));
         tips.push((id3, droop_end, Vec3::new(horiz.x * 0.3, horiz.y * 0.3, -0.95).normalize(), sz * 0.88));
+        // side twig off the mid limb so the crown is not just 2 tips per limb
+        let sgn = if k % 2 == 0 { 1.0 } else { -1.0 };
+        let side_h = Vec3::new(-horiz.y * sgn, horiz.x * sgn, 0.0);
+        let side_tip = mid + side_h * (len * 0.30) + Vec3::new(0.0, 0.0, len * 0.12);
+        let id4 = push_seg(&mut segments, Some(id1), 2, mid, side_tip, 0.011, 0.006, false, 1.0);
+        tips.push((id4, side_tip, (side_h + Vec3::Z * 0.25).normalize(), sz * 0.86));
     }
 
     enforce_allometry_and_pipe_model(&mut segments, 2.5, 10.5e9, 660.0, 4.35);
     let mean_rgb = match params.season {
         Season::Spring => [124, 168, 72],
         Season::Summer => [96, 138, 62],
-        Season::Autumn => [216, 178, 48], // radiant golden birch autumn
+        Season::Autumn => [196, 150, 52], // warm amber birch autumn (less pure yellow)
         Season::Winter => [146, 134, 108],
     };
     let tex = shoot_texture(params.species, params.season, mean_rgb, params.seed ^ 0xB18C);
@@ -491,10 +552,10 @@ fn generate_japanese_maple(params: &TreeParams) -> GeneratedFlora {
         );
 
         // Layered horizontal umbrella tiers off each arm
-        for sub in 0..4usize {
-            let sub_ang = base_ang + (sub as f32 - 1.5) * 0.48 + rng.range_f32(-0.12, 0.12);
+        for sub in 0..7usize {
+            let sub_ang = base_ang + (sub as f32 - 3.0) * 0.34 + rng.range_f32(-0.12, 0.12);
             let sdir = Vec3::new(sub_ang.cos(), sub_ang.sin(), 0.0);
-            let anchor = p1.lerp(p2, 0.35 + 0.65 * (sub as f32 / 3.0));
+            let anchor = p1.lerp(p2, 0.24 + 0.76 * (sub as f32 / 6.0));
             let s_len = target_h * rng.range_f32(0.24, 0.38);
             let stip = anchor + sdir * s_len + Vec3::new(0.0, 0.0, rng.range_f32(0.02, 0.16) * target_h);
             // Every tier anchor lies on the upper arm segment `p1 -> p2`, so it
@@ -510,9 +571,11 @@ fn generate_japanese_maple(params: &TreeParams) -> GeneratedFlora {
                 false,
                 1.6,
             );
-            let pad = (target_h * 0.22).clamp(0.45, 1.35);
+            let pad = (target_h * 0.26).clamp(0.50, 1.50);
             tips.push((id3, stip, (sdir + Vec3::Z * 0.25).normalize(), pad));
             tips.push((id3, anchor.lerp(stip, 0.58), (sdir + Vec3::Z * 0.35).normalize(), pad * 0.85));
+            tips.push((id3, anchor.lerp(stip, 0.30), (sdir + Vec3::Z * 0.42).normalize(), pad * 0.78));
+            tips.push((id3, anchor.lerp(stip, 0.80), (sdir + Vec3::Z * 0.18).normalize(), pad * 0.72));
         }
     }
 
@@ -520,7 +583,7 @@ fn generate_japanese_maple(params: &TreeParams) -> GeneratedFlora {
     let mean_rgb = match params.season {
         Season::Spring => [156, 48, 42],  // ruby spring flush
         Season::Summer => [128, 36, 38],  // classic burgundy Acer palmatum
-        Season::Autumn => [212, 42, 26],  // brilliant scarlet autumn
+        Season::Autumn => [178, 56, 40],  // crimson-rust autumn (less pure scarlet)
         Season::Winter => [124, 58, 42],
     };
     let tex = shoot_texture(params.species, params.season, mean_rgb, params.seed ^ 0xACE8);
@@ -632,7 +695,7 @@ fn generate_weeping_willow(params: &TreeParams) -> GeneratedFlora {
     let mean_rgb = match params.season {
         Season::Spring => [138, 174, 72],
         Season::Summer => [110, 152, 66],
-        Season::Autumn => [196, 172, 62],
+        Season::Autumn => [176, 146, 58],
         Season::Winter => [138, 132, 92],
     };
     let tex = shoot_texture(params.species, params.season, mean_rgb, params.seed ^ 0x5A11);
@@ -810,7 +873,7 @@ fn generate_alpine_shrub(params: &TreeParams) -> GeneratedFlora {
         0.0,
     );
 
-    let stems = 7usize;
+    let stems = 10usize;
     for s in 0..stems {
         let ang = (s as f32 / stems as f32) * TAU + rng.range_f32(-0.3, 0.3);
         let dir = Vec3::new(ang.cos(), ang.sin(), 0.0);
@@ -823,6 +886,12 @@ fn generate_alpine_shrub(params: &TreeParams) -> GeneratedFlora {
         let pad = target_h * rng.range_f32(0.48, 0.68);
         tips.push((id1, p1, (dir * 0.6 + Vec3::Z * 0.8).normalize(), pad * 0.9));
         tips.push((id2, p2, (dir * 0.7 + Vec3::Z * 0.7).normalize(), pad));
+        // side twig with its own needle pad closes the krummholz cushion
+        let sgn = if s % 2 == 0 { 1.0 } else { -1.0 };
+        let side_h = Vec3::new(-dir.y * sgn, dir.x * sgn, 0.0);
+        let pside = p1.lerp(p2, 0.5) + side_h * (reach * 0.30) + Vec3::new(0.0, 0.0, target_h * 0.12);
+        let id3 = push_seg(&mut segments, Some(id2), 3, p1.lerp(p2, 0.5), pside, target_h * 0.022, target_h * 0.012, false, 0.4);
+        tips.push((id3, pside, (side_h * 0.6 + dir * 0.4 + Vec3::Z * 0.7).normalize(), pad * 0.84));
     }
 
     enforce_allometry_and_pipe_model(&mut segments, 2.5, 8.5e9, 760.0, 4.2);
@@ -851,6 +920,154 @@ fn generate_alpine_shrub(params: &TreeParams) -> GeneratedFlora {
 }
 
 /// 7. Alpine Tussock Grass (`Festuca`): dense fountain of gracefully arching tapered blades.
+
+fn generate_lawn_grass(params: &TreeParams) -> GeneratedFlora {
+    let mut rng = DeterministicRng::new(params.seed ^ 0x1A0F_7A55);
+    let age = params.age.clamp(0.1, 1.0);
+    let target_h = params.height_m.unwrap_or_else(|| 0.07 + 0.05 * age);
+
+    let mut segments = Vec::with_capacity(8);
+    let tuft_id = push_seg(
+        &mut segments,
+        None,
+        0,
+        Vec3::ZERO,
+        Vec3::new(0.0, 0.0, target_h * 0.18),
+        target_h * 0.16,
+        target_h * 0.10,
+        false,
+        0.0,
+    );
+
+    let mut mesh = FloraMesh::new();
+    mesh.materials.push(MaterialSpec {
+        name: "turf_base".to_string(),
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 0.92,
+        metallic: 0.0,
+        alpha_mode: AlphaMode::Opaque,
+        double_sided: false,
+        texture_index: None,
+    });
+    mesh.textures.push(blade_surface(params.species));
+    mesh.materials.push(MaterialSpec {
+        name: "turf_blades".to_string(),
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 0.78,
+        metallic: 0.0,
+        alpha_mode: AlphaMode::Opaque,
+        double_sided: true,
+        texture_index: Some(0),
+    });
+
+    let mut blade_prim = MeshPrimitive::new("turf_blades", 1, true);
+    // Dense short turf patch: many fine upright blades scattered across a
+    // circular patch, suitable for lawns, verges and sports pitches.
+    let patch_r = target_h * rng.range_f32(3.2, 4.6);
+    let blade_count = rng.range_usize(150, 210);
+    let base_col = Vec3::new(0.17, 0.31, 0.09);
+    let tip_col = match params.season {
+        Season::Autumn | Season::Winter => Vec3::new(0.48, 0.48, 0.19),
+        _ => Vec3::new(0.38, 0.55, 0.18),
+    };
+    let straw_col = Vec3::new(0.70, 0.62, 0.29);
+    let wind_ang = rng.range_f32(0.0, TAU);
+    let wind_dir = Vec3::new(wind_ang.cos(), wind_ang.sin(), 0.0);
+
+    for b in 0..blade_count {
+        let a = (b as f32 * 2.399_963) + rng.range_f32(-0.35, 0.35);
+        let rad = patch_r * ((b as f32 + 0.5) / blade_count as f32).sqrt() * rng.range_f32(0.85, 1.08);
+        let raw_dir = Vec3::new(a.cos(), a.sin(), 0.0);
+        let p0 = raw_dir * rad + Vec3::new(0.0, 0.0, 0.005);
+        let dir = (raw_dir * 0.55 + wind_dir * 0.25).normalize_or_zero();
+        let side = Vec3::new(-dir.y, dir.x, 0.0);
+        let h = target_h * rng.range_f32(0.55, 1.15);
+        let reach = h * rng.range_f32(0.22, 0.62);
+        let p1 = p0 + dir * (reach * 0.45) + Vec3::new(0.0, 0.0, h * 0.92);
+        let p2 = p0 + dir * reach + Vec3::new(0.0, 0.0, h * rng.range_f32(0.30, 0.62));
+        let w0 = target_h * rng.range_f32(0.030, 0.055);
+        let dry_mix = if b % 9 == 0 { rng.range_f32(0.35, 0.75) } else { rng.range_f32(0.0, 0.12) };
+        let shade = rng.range_f32(0.78, 1.22);
+        let b_base = base_col.lerp(straw_col * 0.5, dry_mix * 0.55) * shade;
+        let b_tip = tip_col.lerp(straw_col, dry_mix) * shade;
+
+        let segs = 3usize;
+        let base_v = blade_prim.vertices.len() as u32;
+        let twist_total = rng.range_f32(-0.45, 0.45);
+        let hint = (Vec3::Z * 0.78 + dir * 0.62).normalize();
+        let mut rings: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(segs + 1);
+        for s in 0..=segs {
+            let t = s as f32 / segs as f32;
+            let pc = p0 * (1.0 - t).powi(2) + p1 * (2.0 * (1.0 - t) * t) + p2 * (t * t);
+            let tan = ((p1 - p0) * (2.0 * (1.0 - t)) + (p2 - p1) * (2.0 * t)).normalize_or_zero();
+            let mut n0 = tan.cross(side).normalize_or_zero();
+            if n0.dot(hint) < 0.0 {
+                n0 = -n0;
+            }
+            let tw = twist_total * t;
+            let s_rot = (side * tw.cos() + n0 * tw.sin()).normalize_or_zero();
+            let n_rot = (n0 * tw.cos() - side * tw.sin()).normalize_or_zero();
+            rings.push((pc, s_rot, n_rot, t));
+        }
+        for &(pc, s_rot, n_rot, t) in &rings {
+            let hw = w0 * (1.0 - t).powf(0.65);   // pointed turf-blade tip
+            let col = b_base.lerp(b_tip, t);
+            let ridge = hw * 0.40;
+            let j = [tuft_id as u16, 0, 0, 0];
+            let w = [1.0, 0.0, 0.0, 0.0];
+            let edge_col = col * 0.90;
+            let mid_col = (col * 1.05).min(Vec3::ONE);
+            let n_l = (hint - s_rot * 0.35).normalize_or_zero();
+            let n_r = (hint + s_rot * 0.35).normalize_or_zero();
+            blade_prim.vertices.push(Vertex::new(pc - s_rot * hw, n_l, [0.0, t], [edge_col.x, edge_col.y, edge_col.z, 1.0], j, w));
+            blade_prim.vertices.push(Vertex::new(pc + n_rot * ridge, hint, [0.5, t], [mid_col.x, mid_col.y, mid_col.z, 1.0], j, w));
+            blade_prim.vertices.push(Vertex::new(pc + s_rot * hw, n_r, [1.0, t], [edge_col.x, edge_col.y, edge_col.z, 1.0], j, w));
+        }
+        for s in 0..segs {
+            let a = base_v + (s * 3) as u32;
+            let nb = a + 3;
+            blade_prim.indices.extend_from_slice(&[a, a + 1, nb + 1, a, nb + 1, nb]);
+            blade_prim.indices.extend_from_slice(&[a + 1, a + 2, nb + 2, a + 1, nb + 2, nb + 1]);
+        }
+    }
+
+    enforce_allometry_and_pipe_model(&mut segments, 2.3, 1.5e9, 700.0, 4.1);
+    let mut wood_prim = MeshPrimitive::new("turf_base", 0, false);
+    append_branch_tubes(
+        &mut wood_prim,
+        &segments,
+        TubeStyle {
+            base_color: [0.16, 0.15, 0.08],
+            upper_color: [0.20, 0.22, 0.09],
+            transition_start: 0.1,
+            transition_end: 0.9,
+            root_flute_amp: 0.04,
+            root_flute_lobes: 3.0,
+            ring_ridge_amp: 0.0,
+            ring_ridge_freq: 0.0,
+        },
+        target_h,
+    );
+    let wood_manifold = audit_manifold(&wood_prim.vertices, &wood_prim.indices);
+    let skeleton = BotanicalSkeleton {
+        species: params.species,
+        age,
+        season: params.season,
+        segments,
+    };
+    mesh.primitives.push(wood_prim);
+    mesh.primitives.push(blade_prim);
+    let floating_leaves = audit_floating_leaves(&mesh, &skeleton, (patch_r + target_h * 2.0).max(1.2));
+
+    GeneratedFlora {
+        skeleton,
+        mesh,
+        wood_manifold,
+        floating_leaves,
+        silhouette_iou: None,
+    }
+}
+
 fn generate_tussock_grass(params: &TreeParams) -> GeneratedFlora {
     let mut rng = DeterministicRng::new(params.seed ^ 0x68A5_0007);
     let age = params.age.clamp(0.1, 1.0);
@@ -893,8 +1110,14 @@ fn generate_tussock_grass(params: &TreeParams) -> GeneratedFlora {
     let mut blade_prim = MeshPrimitive::new("tussock_blades", 1, true);
     // Wide multi-tuft prairie/steppe grass carpet (7 organically scattered sub-tufts, 105 arching blades
     // with coherent wind lean and golden-straw + meadow-green color diversity — zero polka-dot clumps!)
-    let n_tufts = 7usize;
-    let patch_r = target_h * 2.15;
+    // per-seed clump habit: sub-tuft count, spread and blade density vary so
+    // instances from different seeds read as distinct clumps
+    // per-seed clump habit: wide/low vs narrow/tall clumps + different dry
+    // straw share so grass variants from different seeds read as distinct
+    let n_tufts = rng.range_usize(6, 12);
+    let habit_w = rng.range_f32(0.70, 1.32);
+    let habit_h = rng.range_f32(0.84, 1.18);
+    let patch_r = target_h * rng.range_f32(1.75, 2.45) * habit_w;
     let mut centers = Vec::with_capacity(n_tufts);
     centers.push(Vec3::ZERO);
     for t_idx in 1..n_tufts {
@@ -905,49 +1128,83 @@ fn generate_tussock_grass(params: &TreeParams) -> GeneratedFlora {
     let wind_ang = rng.range_f32(0.0, TAU);
     let wind_dir = Vec3::new(wind_ang.cos(), wind_ang.sin(), 0.0);
 
-    let blade_count = 105usize;
-    let base_col = Vec3::new(0.14, 0.24, 0.07);
+    let blade_count = rng.range_usize(110, 150);
+    let base_col = Vec3::new(0.26, 0.28, 0.12);
     let tip_col = match params.season {
-        Season::Autumn | Season::Winter => Vec3::new(0.60, 0.48, 0.18),
-        _ => Vec3::new(0.40, 0.50, 0.15),
+        Season::Autumn | Season::Winter => Vec3::new(0.76, 0.60, 0.26),
+        _ => Vec3::new(0.40, 0.54, 0.20),
     };
-    let straw_col = Vec3::new(0.64, 0.54, 0.22);
+    let straw_col = Vec3::new(0.78, 0.66, 0.32);
 
     for b in 0..blade_count {
         let center = centers[b % n_tufts];
-        let ang = (b as f32 * 2.399_963) + rng.range_f32(-0.28, 0.28);
+        let ang = (b as f32 * 2.399_963) + rng.range_f32(-0.38, 0.38);
         let raw_dir = Vec3::new(ang.cos(), ang.sin(), 0.0);
         let dir = (raw_dir * 0.76 + wind_dir * 0.30).normalize_or_zero();
         let side = Vec3::new(-dir.y, dir.x, 0.0);
         let rad = target_h * rng.range_f32(0.02, 0.28);
         let p0 = center + raw_dir * rad + Vec3::new(0.0, 0.0, 0.01);
-        let h = target_h * rng.range_f32(0.48, 1.24);
-        let reach = h * rng.range_f32(0.44, 0.92);
-        let p1 = p0 + dir * (reach * 0.45) + Vec3::new(0.0, 0.0, h * 0.90);
-        let p2 = p0 + dir * reach + Vec3::new(0.0, 0.0, h * rng.range_f32(0.32, 0.68));
-        let w0 = target_h * rng.range_f32(0.022, 0.036);
-        // 35% dry warm golden straw blades blended organically into fresh sunlit green blades
-        let dry_mix = if b % 3 == 0 { rng.range_f32(0.42, 0.85) } else { rng.range_f32(0.0, 0.24) };
-        let b_base = base_col.lerp(straw_col * 0.52, dry_mix * 0.65);
-        let b_tip = tip_col.lerp(straw_col, dry_mix);
+        let mut h = target_h * rng.range_f32(0.42, 1.12) * habit_h;
+        if b % 17 == 0 {
+            h *= 1.25;   // occasional taller hero blade above the clump
+        }
+        let reach = h * rng.range_f32(0.34, 0.72);
+        let p1 = p0 + dir * (reach * 0.45) + Vec3::new(0.0, 0.0, h * 0.95);
+        let p2 = p0 + dir * reach + Vec3::new(0.0, 0.0, h * rng.range_f32(0.28, 0.60));
+        let w0 = target_h * rng.range_f32(0.024, 0.046);
+        // dry warm golden straw blades blended organically into fresh sunlit
+        // green blades; per-seed straw share varies the clump colour
+        let dry_share = rng.range_f32(0.12, 0.62);
+        let dry_mix = if rng.range_f32(0.0, 1.0) < dry_share {
+            rng.range_f32(0.42, 0.85)
+        } else {
+            rng.range_f32(0.0, 0.24)
+        };
+        let shade = rng.range_f32(0.72, 1.30);
+        let b_base = base_col.lerp(straw_col * 0.52, dry_mix * 0.65) * shade;
+        let b_tip = tip_col.lerp(straw_col, dry_mix) * shade;
 
-        let segs = 4usize;
+        // V-fold blade: 3-vertex cross-section (left edge, raised midrib, right
+        // edge) with a twist along the length so blades are not flat ribbons.
+        let segs = 5usize;
         let base_v = blade_prim.vertices.len() as u32;
+        let twist_total = rng.range_f32(-0.55, 0.55);
+        // shading normal hint: up + outward along the blade arch (same lighting
+        // response as a flat blade, independent of the fold orientation)
+        let hint = (Vec3::Z * 0.72 + dir * 0.68).normalize();
+        let mut rings: Vec<(Vec3, Vec3, Vec3, f32)> = Vec::with_capacity(segs + 1);
         for s in 0..=segs {
             let t = s as f32 / segs as f32;
             let pc = p0 * (1.0 - t).powi(2) + p1 * (2.0 * (1.0 - t) * t) + p2 * (t * t);
-            let hw = w0 * (1.0 - t * 0.90);
+            let tan = ((p1 - p0) * (2.0 * (1.0 - t)) + (p2 - p1) * (2.0 * t)).normalize_or_zero();
+            let mut n0 = tan.cross(side).normalize_or_zero();
+            if n0.dot(hint) < 0.0 {
+                n0 = -n0;
+            }
+            let a = twist_total * t;
+            let s_rot = (side * a.cos() + n0 * a.sin()).normalize_or_zero();
+            let n_rot = (n0 * a.cos() - side * a.sin()).normalize_or_zero();
+            rings.push((pc, s_rot, n_rot, t));
+        }
+        for &(pc, s_rot, n_rot, t) in &rings {
+            let hw = w0 * (1.0 - t).powf(0.65);   // pointed grass-blade tip
             let col = b_base.lerp(b_tip, t);
-            let nrm = (Vec3::Z * 0.72 + dir * 0.68).normalize();
+            let ridge = hw * 0.45;
             let j = [tuft_id as u16, 0, 0, 0];
             let w = [1.0, 0.0, 0.0, 0.0];
-            blade_prim.vertices.push(Vertex::new(pc - side * hw, nrm, [0.0, t], [col.x, col.y, col.z, 1.0], j, w));
-            blade_prim.vertices.push(Vertex::new(pc + side * hw, nrm, [1.0, t], [col.x, col.y, col.z, 1.0], j, w));
+            let edge_col = col * 0.88;
+            let mid_col = (col * 1.05).min(Vec3::ONE);
+            let n_l = (hint - s_rot * 0.40).normalize_or_zero();
+            let n_r = (hint + s_rot * 0.40).normalize_or_zero();
+            blade_prim.vertices.push(Vertex::new(pc - s_rot * hw, n_l, [0.0, t], [edge_col.x, edge_col.y, edge_col.z, 1.0], j, w));
+            blade_prim.vertices.push(Vertex::new(pc + n_rot * ridge, hint, [0.5, t], [mid_col.x, mid_col.y, mid_col.z, 1.0], j, w));
+            blade_prim.vertices.push(Vertex::new(pc + s_rot * hw, n_r, [1.0, t], [edge_col.x, edge_col.y, edge_col.z, 1.0], j, w));
         }
         for s in 0..segs {
-            let a = base_v + (s * 2) as u32;
-            let nb = a + 2;
+            let a = base_v + (s * 3) as u32;
+            let nb = a + 3;
             blade_prim.indices.extend_from_slice(&[a, a + 1, nb + 1, a, nb + 1, nb]);
+            blade_prim.indices.extend_from_slice(&[a + 1, a + 2, nb + 2, a + 1, nb + 2, nb + 1]);
         }
     }
 

@@ -576,16 +576,17 @@ fn generate_saguaro_cactus(params: &TreeParams) -> GeneratedFlora {
     let age = params.age.clamp(0.15, 1.0);
     let target_h = params.height_m.unwrap_or_else(|| 2.2 + 4.8 * age);
 
-    let mut segments = Vec::with_capacity(48);
+    let mut segments = Vec::with_capacity(72);
     let stem_segs = 8usize;
+    let body_h = target_h * 0.955;
     let mut parent = None;
     let mut prev = Vec3::ZERO;
     let mut mid_nodes = Vec::new();
     for i in 1..=stem_segs {
         let t = i as f32 / stem_segs as f32;
-        let next = Vec3::new(0.0, 0.0, target_h * t);
-        let r0 = target_h * (0.048 + 0.012 * ((i - 1) as f32 / stem_segs as f32 * std::f32::consts::PI).sin());
-        let r1 = target_h * (0.048 + 0.012 * (t * std::f32::consts::PI).sin());
+        let next = Vec3::new(0.0, 0.0, body_h * t);
+        let r0 = target_h * (0.046 + 0.012 * ((i - 1) as f32 / stem_segs as f32 * std::f32::consts::PI).sin());
+        let r1 = target_h * (0.046 + 0.012 * (t * std::f32::consts::PI).sin());
         let id = push_seg(&mut segments, parent, 0, prev, next, r0, r1, false, 0.0);
         if (3..=5).contains(&i) {
             mid_nodes.push((id, next));
@@ -593,6 +594,12 @@ fn generate_saguaro_cactus(params: &TreeParams) -> GeneratedFlora {
         parent = Some(id);
         prev = next;
     }
+    // Rounded dome cap so the stem tip is not a flat-cut disk.
+    let r_top = target_h * 0.046;
+    let cap1_end = Vec3::new(0.0, 0.0, target_h * 0.992);
+    let cap1 = push_seg(&mut segments, parent, 0, prev, cap1_end, r_top, r_top * 0.72, false, 0.0);
+    let cap2_end = Vec3::new(0.0, 0.0, target_h);
+    let _cap2 = push_seg(&mut segments, Some(cap1), 0, cap1_end, cap2_end, r_top * 0.72, r_top * 0.18, false, 0.0);
 
     let arm_count = if age < 0.30 { 1 } else { 2 + (rng.next_u64() % 2) as usize };
     for a in 0..arm_count {
@@ -600,14 +607,31 @@ fn generate_saguaro_cactus(params: &TreeParams) -> GeneratedFlora {
         let ang = (a as f32 * 2.1) + rng.range_f32(-0.35, 0.35);
         let dir = Vec3::new(ang.cos(), ang.sin(), 0.0);
         let out = target_h * rng.range_f32(0.14, 0.22);
-        let rise = target_h * rng.range_f32(0.28, 0.44);
-        let p1 = npos + dir * (out * 0.72) + Vec3::new(0.0, 0.0, out * 0.22);
-        let p2 = npos + dir * out + Vec3::new(0.0, 0.0, out * 0.75);
-        let p3 = npos + dir * out + Vec3::new(0.0, 0.0, out * 0.75 + rise);
-        let r_arm = target_h * 0.036;
-        let a1 = push_seg(&mut segments, Some(nid), 1, npos, p1, r_arm * 0.82, r_arm * 0.92, false, 0.0);
-        let a2 = push_seg(&mut segments, Some(a1), 1, p1, p2, r_arm * 0.92, r_arm * 0.96, false, 0.0);
-        let _ = push_seg(&mut segments, Some(a2), 1, p2, p3, r_arm * 0.96, r_arm * 0.78, false, 0.0);
+        let max_rise = (target_h * 0.95 - (npos.z + out * 0.80)).max(target_h * 0.10);
+        let rise = (target_h * rng.range_f32(0.28, 0.44)).min(max_rise);
+        let r_arm = target_h * 0.034;
+        // Smooth J-curve arm: exits the stem outward, bends up into a vertical column.
+        let p0 = npos;
+        let ctrl = npos + dir * out + Vec3::new(0.0, 0.0, out * 0.22);
+        let p_end = npos + dir * out + Vec3::new(0.0, 0.0, out * 0.80 + rise);
+        let arm_steps = 6usize;
+        let mut arm_parent = Some(nid);
+        let mut arm_prev = p0;
+        for k in 1..=arm_steps {
+            let t = k as f32 / arm_steps as f32;
+            let u = 1.0 - t;
+            let p = p0 * (u * u) + ctrl * (2.0 * u * t) + p_end * (t * t);
+            let rb = r_arm * (0.84 + 0.12 * (t * std::f32::consts::PI).sin());
+            let rt = r_arm * (0.84 + 0.12 * ((t + 0.1) * std::f32::consts::PI).sin());
+            let id = push_seg(&mut segments, arm_parent, 1, arm_prev, p, rb, rt, false, 0.0);
+            arm_parent = Some(id);
+            arm_prev = p;
+        }
+        // Rounded arm tip.
+        let t1 = arm_prev + Vec3::new(0.0, 0.0, r_arm * 0.55);
+        let t1_id = push_seg(&mut segments, arm_parent, 1, arm_prev, t1, r_arm * 0.80, r_arm * 0.55, false, 0.0);
+        let t2 = t1 + Vec3::new(0.0, 0.0, r_arm * 0.45);
+        let _ = push_seg(&mut segments, Some(t1_id), 1, t1, t2, r_arm * 0.55, r_arm * 0.12, false, 0.0);
     }
 
     let mut mesh = FloraMesh::new();
@@ -625,17 +649,81 @@ fn generate_saguaro_cactus(params: &TreeParams) -> GeneratedFlora {
         &mut wood_prim,
         &segments,
         TubeStyle {
-            base_color: [0.16, 0.27, 0.12],
-            upper_color: [0.22, 0.36, 0.15],
+            base_color: [0.055, 0.105, 0.045],
+            upper_color: [0.075, 0.135, 0.055],
             transition_start: 0.1,
             transition_end: 0.9,
-            root_flute_amp: 0.16,
-            root_flute_lobes: 12.0,
+            root_flute_amp: 0.24,
+            root_flute_lobes: 14.0,
             ring_ridge_amp: 0.02,
             ring_ridge_freq: 18.0,
         },
         target_h,
     );
+    // Spine clusters at areoles along the rib crests: pale straw needle fans
+    // break the smooth extruded-tube silhouette and give the rib rows real
+    // surface detail (each areole 5 thin spines, 1 triangle each).
+    mesh.materials.push(MaterialSpec {
+        name: "saguaro_spines".to_string(),
+        base_color: [0.60, 0.52, 0.30, 1.0],
+        roughness: 0.72,
+        metallic: 0.0,
+        alpha_mode: AlphaMode::Opaque,
+        double_sided: true,
+        texture_index: None,
+    });
+    let mut spine_prim = MeshPrimitive::new("saguaro_spines", 1, true);
+    let ribs = 14usize;
+    for seg in &segments {
+        let d = seg.end - seg.start;
+        let len = d.length();
+        if len < 1e-4 {
+            continue;
+        }
+        let axis = d / len;
+        let up_ref = if axis.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
+        let mut u = axis.cross(up_ref).normalize_or_zero();
+        if u.length_squared() < 0.1 {
+            u = Vec3::X;
+        }
+        let v = axis.cross(u).normalize_or_zero();
+        let n_areoles = ((len / 0.16).round() as usize).clamp(1, 5);
+        for a in 0..n_areoles {
+            let t = (a as f32 + 0.5) / n_areoles as f32;
+            let center = seg.start + d * t;
+            let r = seg.r_base + (seg.r_tip - seg.r_base) * t;
+            let rc = r * 1.19;
+            for k in 0..ribs {
+                let th = (k as f32 / ribs as f32) * TAU + 0.16;
+                let radial = (u * th.cos() + v * th.sin()).normalize_or_zero();
+                let base = center + radial * rc;
+                let tang = axis.cross(radial).normalize_or_zero();
+                for _s in 0..6usize {
+                    let a2 = rng.range_f32(0.0, TAU);
+                    let tilt = rng.range_f32(0.35, 1.05);
+                    let dir = (radial
+                        + tang * (a2.cos() * tilt * 0.55)
+                        + axis * (a2.sin() * tilt * 0.45 + 0.22))
+                        .normalize_or_zero();
+                    let slen = rng.range_f32(0.042, 0.070) * (target_h / 4.5).max(0.65);
+                    let mut side = dir.cross(radial).normalize_or_zero();
+                    if side.length_squared() < 0.1 {
+                        side = Vec3::X;
+                    }
+                    let hw = 0.0046;
+                    let b = spine_prim.vertices.len() as u32;
+                    let sv = rng.range_f32(0.82, 1.0);
+                    let col = [sv, sv * 0.92, sv * 0.74, 1.0];
+                    let j = [seg.id as u16, 0, 0, 0];
+                    let wt = [1.0, 0.0, 0.0, 0.0];
+                    spine_prim.vertices.push(Vertex::new(base - side * hw, radial, [0.0, 0.0], col, j, wt));
+                    spine_prim.vertices.push(Vertex::new(base + side * hw, radial, [1.0, 0.0], col, j, wt));
+                    spine_prim.vertices.push(Vertex::new(base + dir * slen, radial, [0.5, 1.0], col, j, wt));
+                    spine_prim.indices.extend_from_slice(&[b, b + 1, b + 2]);
+                }
+            }
+        }
+    }
     let wood_manifold = audit_manifold(&wood_prim.vertices, &wood_prim.indices);
     let skeleton = BotanicalSkeleton {
         species: params.species,
@@ -644,6 +732,7 @@ fn generate_saguaro_cactus(params: &TreeParams) -> GeneratedFlora {
         segments,
     };
     mesh.primitives.push(wood_prim);
+    mesh.primitives.push(spine_prim);
     let floating_leaves = audit_floating_leaves(&mesh, &skeleton, 1.6);
     GeneratedFlora {
         skeleton,
@@ -660,18 +749,71 @@ fn generate_joshua_yucca(params: &TreeParams) -> GeneratedFlora {
     let age = params.age.clamp(0.15, 1.0);
     let target_h = params.height_m.unwrap_or_else(|| 1.2 + 2.8 * age);
 
-    let mut segments = Vec::with_capacity(40);
-    let mut rosette_tips = Vec::new();
-    let p_mid = Vec3::new(0.0, 0.0, target_h * 0.45);
-    let root_id = push_seg(&mut segments, None, 0, Vec3::ZERO, p_mid, target_h * 0.068, target_h * 0.056, false, 0.0);
+    let mut segments = Vec::with_capacity(64);
+    let mut rosette_tips: Vec<(u32, Vec3, Vec3, f32)> = Vec::new();
+    // Gnarled leaning trunk: three segments with organic kinks; slim enough
+    // that the bole reads as a branching yucca trunk, not a ceramic vase.
+    let lean_ang = rng.range_f32(0.0, TAU);
+    let lean = Vec3::new(lean_ang.cos(), lean_ang.sin(), 0.0) * (target_h * rng.range_f32(0.04, 0.08));
+    let p_mid = Vec3::new(0.0, 0.0, target_h * rng.range_f32(0.34, 0.42));
+    let p_mid2 = p_mid + lean + Vec3::new(0.0, 0.0, target_h * rng.range_f32(0.10, 0.14));
+    let kink_ang = rng.range_f32(0.0, TAU);
+    let kink = Vec3::new(kink_ang.cos(), kink_ang.sin(), 0.0) * (target_h * rng.range_f32(0.03, 0.07));
+    let p_top = p_mid2 + kink + Vec3::new(0.0, 0.0, target_h * rng.range_f32(0.10, 0.16));
+    let root_id = push_seg(&mut segments, None, 0, Vec3::ZERO, p_mid, target_h * 0.050, target_h * 0.040, false, 0.0);
+    let trunk2 = push_seg(&mut segments, Some(root_id), 0, p_mid, p_mid2, target_h * 0.040, target_h * 0.033, false, 0.0);
+    let trunk3 = push_seg(&mut segments, Some(trunk2), 0, p_mid2, p_top, target_h * 0.033, target_h * 0.026, false, 0.0);
 
-    let forks = 5usize;
-    for f in 0..forks {
-        let ang = (f as f32 / forks as f32) * TAU + rng.range_f32(-0.3, 0.3);
+    // one low side arm off the trunk for an irregular (non-Y) silhouette
+    {
+        let t = rng.range_f32(0.45, 0.85);
+        let p_arm = p_mid2.lerp(p_top, t);
+        let ang = rng.range_f32(0.0, TAU);
         let dir = Vec3::new(ang.cos(), ang.sin(), 0.0);
-        let p1 = p_mid + dir * (target_h * 0.24) + Vec3::new(0.0, 0.0, target_h * rng.range_f32(0.24, 0.48));
-        let id = push_seg(&mut segments, Some(root_id), 1, p_mid, p1, target_h * 0.048, target_h * 0.036, false, 0.4);
-        rosette_tips.push((id, p1, (dir * 0.5 + Vec3::Z * 0.85).normalize()));
+        let reach = target_h * rng.range_f32(0.12, 0.20);
+        let max_rise = (target_h * 0.82 - p_arm.z).max(target_h * 0.08);
+        let rise = (target_h * rng.range_f32(0.12, 0.24)).min(max_rise);
+        let p_end = p_arm + dir * reach + Vec3::new(0.0, 0.0, rise);
+        let id = push_seg(&mut segments, Some(trunk3), 1, p_arm, p_end, target_h * 0.020, target_h * 0.013, false, 0.3);
+        rosette_tips.push((id, p_end, (dir * 0.45 + Vec3::Z * 0.85).normalize(), rng.range_f32(0.60, 0.80)));
+    }
+
+    // 3-4 irregular main forks: slim curved limbs with clearly separated
+    // rosette heads (fork tip + secondary tip + one side head) instead of a
+    // dense spiky ball sitting on a bulbous trunk
+    let forks = 3usize + (rng.next_u64() % 2) as usize;
+    let base_ang = rng.range_f32(0.0, TAU);
+    for f in 0..forks {
+        let ang = base_ang + (f as f32) * (TAU / forks as f32) + rng.range_f32(-0.45, 0.45);
+        let dir = Vec3::new(ang.cos(), ang.sin(), 0.0);
+        let reach = target_h * rng.range_f32(0.18, 0.32);
+        let rise = (target_h * rng.range_f32(0.20, 0.38)).min((target_h * 0.90 - p_top.z).max(target_h * 0.10));
+        let p1a = p_top + dir * (reach * 0.55) + Vec3::new(0.0, 0.0, rise * 0.45);
+        let p1 = p_top + dir * reach + Vec3::new(0.0, 0.0, rise);
+        let id = push_seg(&mut segments, Some(trunk3), 1, p_top, p1a, target_h * 0.026, target_h * 0.020, false, 0.3);
+        let id1 = push_seg(&mut segments, Some(id), 1, p1a, p1, target_h * 0.020, target_h * 0.014, false, 0.3);
+        rosette_tips.push((id1, p1, (dir * 0.35 + Vec3::Z * 0.90).normalize(), rng.range_f32(0.90, 1.15)));
+
+        // one secondary limb per fork
+        let t = rng.range_f32(0.35, 0.70);
+        let p_arm = p_top.lerp(p1, t);
+        let side = if rng.next_u64() % 2 == 0 { 1.0 } else { -1.0 };
+        let ang2 = ang + side * rng.range_f32(0.55, 1.15);
+        let dir2 = Vec3::new(ang2.cos(), ang2.sin(), 0.0);
+        let reach2 = target_h * rng.range_f32(0.10, 0.19);
+        let max_rise2 = (target_h * 0.94 - p_arm.z).max(target_h * 0.08);
+        let rise2 = (target_h * rng.range_f32(0.12, 0.24)).min(max_rise2);
+        let p2 = p_arm + dir2 * reach2 + Vec3::new(0.0, 0.0, rise2);
+        let parent2 = if t < 0.5 { id } else { id1 };
+        let id2 = push_seg(&mut segments, Some(parent2), 2, p_arm, p2, target_h * 0.016, target_h * 0.011, false, 0.25);
+        rosette_tips.push((id2, p2, (dir2 * 0.45 + Vec3::Z * 0.85).normalize(), rng.range_f32(0.78, 1.02)));
+
+        // one side rosette partway up the fork arm
+        let tb = rng.range_f32(0.45, 0.75);
+        let ang_b = ang + side * rng.range_f32(0.45, 0.95);
+        let dir_b = Vec3::new(ang_b.cos(), ang_b.sin(), 0.0);
+        let pb = p_top.lerp(p1, tb) + dir_b * (target_h * rng.range_f32(0.02, 0.05));
+        rosette_tips.push((id1, pb, (dir_b * 0.55 + Vec3::Z * 0.80).normalize(), rng.range_f32(0.65, 0.85)));
     }
 
     let mut mesh = FloraMesh::new();
@@ -687,7 +829,7 @@ fn generate_joshua_yucca(params: &TreeParams) -> GeneratedFlora {
     mesh.textures.push(blade_surface(SpeciesPreset::TussockGrass));
     mesh.materials.push(MaterialSpec {
         name: "joshua_blades".to_string(),
-        base_color: [0.34, 0.46, 0.20, 1.0],
+        base_color: [0.30, 0.38, 0.18, 1.0],
         roughness: 0.68,
         metallic: 0.0,
         alpha_mode: AlphaMode::Opaque,
@@ -696,24 +838,77 @@ fn generate_joshua_yucca(params: &TreeParams) -> GeneratedFlora {
     });
 
     let mut blade_prim = MeshPrimitive::new("joshua_blades", 1, true);
-    let spike_len = target_h * 0.22;
-    for &(seg_id, tip, _) in &rosette_tips {
-        for s in 0..22usize {
-            let theta = (s as f32 * 2.399_963) + rng.range_f32(-0.15, 0.15);
-            let elev = rng.range_f32(-0.35, 1.25);
+    for &(seg_id, tip, _, rscale) in &rosette_tips {
+        let spike_len = target_h * 0.23 * rscale;
+        let count = (16.0 + 16.0 * rscale) as usize;
+        let rosette_tint = rng.range_f32(0.82, 1.18);
+        for s in 0..count {
+            // irregular bayonet clusters: random gaps (sparse blades) and
+            // wider angular jitter so rosettes are not uniform aloe balls
+            if rng.next_u64() % 100 < 14 {
+                continue;
+            }
+            let theta = (s as f32 * 2.399_963) + rng.range_f32(-0.42, 0.42);
+            let elev = rng.range_f32(-0.50, 1.02);
             let dir = Vec3::new(theta.cos() * elev.cos(), theta.sin() * elev.cos(), elev.sin()).normalize();
             let side = dir.cross(Vec3::Z).normalize_or_zero();
             let side = if side.length_squared() > 0.1 { side } else { Vec3::X };
             let nrm = side.cross(dir).normalize_or_zero();
-            let hw = spike_len * 0.085;
+            // layered rosette: drooping outer blades longer, upright inner
+            // blades shorter -> reads as a rosette instead of a starburst
+            let layer = 1.08 - 0.46 * ((elev + 0.50) / 1.55).clamp(0.0, 1.0);
+            let blen = spike_len * layer * rng.range_f32(0.68, 1.22);
+            let hw = blen * rng.range_f32(0.050, 0.072);
             let base_v = blade_prim.vertices.len() as u32;
             let j = [seg_id as u16, 0, 0, 0];
             let wt = [1.0, 0.0, 0.0, 0.0];
-            let col0 = [0.20, 0.30, 0.14, 1.0];
-            let col1 = [0.34, 0.44, 0.22, 1.0];
+            let dry = rng.next_u64() % 7 == 0;
+            let (col0, col1) = if dry {
+                ([0.34, 0.28, 0.15, 1.0], [0.47, 0.39, 0.22, 1.0])
+            } else {
+                (
+                    [0.19 * rosette_tint, 0.27 * rosette_tint, 0.13 * rosette_tint, 1.0],
+                    [0.31 * rosette_tint, 0.39 * rosette_tint, 0.20 * rosette_tint, 1.0],
+                )
+            };
+            // curved bayonet blade: arched mid + drooping outer tip (2 segments,
+            // 5 verts / 3 tris) so rosettes read as drooping yucca tufts
+            // instead of straight star spikes
+            let droop = ((0.80 - elev) / 1.15).clamp(0.0, 1.0);
+            let mid = tip + dir * (blen * 0.52) + Vec3::Z * (blen * 0.10 * (1.0 - droop * 0.6));
+            let end = tip + dir * blen + Vec3::Z * (-blen * 0.42 * droop);
+            blade_prim.vertices.push(Vertex::new(tip - side * (hw * 0.55), nrm, [0.0, 0.0], col0, j, wt));
+            blade_prim.vertices.push(Vertex::new(tip + side * (hw * 0.55), nrm, [1.0, 0.0], col0, j, wt));
+            blade_prim.vertices.push(Vertex::new(mid - side * hw, nrm, [0.0, 0.5], col0, j, wt));
+            blade_prim.vertices.push(Vertex::new(mid + side * hw, nrm, [1.0, 0.5], col0, j, wt));
+            blade_prim.vertices.push(Vertex::new(end, nrm, [0.5, 1.0], col1, j, wt));
+            blade_prim.indices.extend_from_slice(&[
+                base_v, base_v + 1, base_v + 3,
+                base_v, base_v + 3, base_v + 2,
+                base_v + 2, base_v + 3, base_v + 4,
+            ]);
+        }
+        // dead-leaf skirt under each rosette (drooping brown bayonets)
+        for s in 0..8usize {
+            if rng.next_u64() % 100 < 15 {
+                continue;
+            }
+            let theta = (s as f32 * 2.399_963) + rng.range_f32(-0.35, 0.35);
+            let elev = rng.range_f32(-1.0, -0.30);
+            let dir = Vec3::new(theta.cos() * elev.cos(), theta.sin() * elev.cos(), elev.sin()).normalize();
+            let side = dir.cross(Vec3::Z).normalize_or_zero();
+            let side = if side.length_squared() > 0.1 { side } else { Vec3::X };
+            let nrm = side.cross(dir).normalize_or_zero();
+            let sl = spike_len * rng.range_f32(0.60, 0.95);
+            let hw = sl * 0.065;
+            let base_v = blade_prim.vertices.len() as u32;
+            let j = [seg_id as u16, 0, 0, 0];
+            let wt = [1.0, 0.0, 0.0, 0.0];
+            let col0 = [0.16, 0.11, 0.06, 1.0];
+            let col1 = [0.24, 0.16, 0.09, 1.0];
             blade_prim.vertices.push(Vertex::new(tip - side * hw, nrm, [0.0, 0.0], col0, j, wt));
             blade_prim.vertices.push(Vertex::new(tip + side * hw, nrm, [1.0, 0.0], col0, j, wt));
-            blade_prim.vertices.push(Vertex::new(tip + dir * spike_len, nrm, [0.5, 1.0], col1, j, wt));
+            blade_prim.vertices.push(Vertex::new(tip + dir * sl, nrm, [0.5, 1.0], col1, j, wt));
             blade_prim.indices.extend_from_slice(&[base_v, base_v + 1, base_v + 2]);
         }
     }
@@ -724,14 +919,17 @@ fn generate_joshua_yucca(params: &TreeParams) -> GeneratedFlora {
         &mut wood_prim,
         &segments,
         TubeStyle {
-            base_color: [0.30, 0.25, 0.18],
-            upper_color: [0.36, 0.31, 0.22],
+            base_color: [0.26, 0.23, 0.19],
+            upper_color: [0.32, 0.28, 0.22],
             transition_start: 0.2,
             transition_end: 0.8,
-            root_flute_amp: 0.10,
-            root_flute_lobes: 5.0,
-            ring_ridge_amp: 0.06,
-            ring_ridge_freq: 20.0,
+            // whole-trunk vertical fibrous furrows (lobes >= 10 triggers
+            // flute_whole in tube.rs) + subtle transverse cracks; the old
+            // 0.10/14 ring ridge read as a beaded tube
+            root_flute_amp: 0.18,
+            root_flute_lobes: 12.0,
+            ring_ridge_amp: 0.025,
+            ring_ridge_freq: 26.0,
         },
         target_h,
     );
@@ -773,30 +971,57 @@ fn generate_creosote_shrub(params: &TreeParams) -> GeneratedFlora {
         false,
         0.0,
     );
-    for s in 0..11usize {
-        let ang = (s as f32 / 11.0) * TAU + rng.range_f32(-0.28, 0.28);
+    // per-seed clump habit: stem count / reach / leaf density vary so two
+    // creosote instances from different seeds read as distinct shrubs
+    let n_stems = 8usize + (rng.next_u64() % 6) as usize;
+    let clump_scale = rng.range_f32(0.86, 1.14);
+    let n_leaves = 9usize + (rng.next_u64() % 6) as usize;
+    for s in 0..n_stems {
+        let ang = (s as f32 / n_stems as f32) * TAU + rng.range_f32(-0.28, 0.28);
         let dir = Vec3::new(ang.cos(), ang.sin(), 0.0);
-        let reach = target_h * rng.range_f32(0.50, 0.92);
+        let reach = target_h * rng.range_f32(0.50, 0.92) * clump_scale;
         let p0 = Vec3::new(0.0, 0.0, target_h * 0.10);
         let p1 = p0 + dir * (reach * 0.48) + Vec3::new(0.0, 0.0, target_h * rng.range_f32(0.32, 0.54));
         let p2 = p0 + dir * reach + Vec3::new(0.0, 0.0, target_h * rng.range_f32(0.62, 0.96));
         let s1 = push_seg(&mut segments, Some(root_id), 1, p0, p1, target_h * 0.022, target_h * 0.015, false, 0.25);
         let s2 = push_seg(&mut segments, Some(s1), 2, p1, p2, target_h * 0.015, target_h * 0.008, false, 0.35);
-        // Dense multi-tier desert scrub foliage along mid and outer stems so bush looks organic & full!
+        // Airy multi-tier foliage along mid/outer stems + one side twig per
+        // stem: small leaf clusters spaced along visible dark twigs (creosote
+        // reads twiggy/olive, not as one dense round blob).
         let p_mid = p1.lerp(p2, 0.52);
-        tips.push((s1, p1, (dir * 0.7 + Vec3::Z * 0.7).normalize(), target_h * 0.40));
-        tips.push((s2, p_mid, (dir * 0.6 + Vec3::Z * 0.8).normalize(), target_h * 0.44));
-        tips.push((s2, p2, (dir * 0.5 + Vec3::Z * 0.85).normalize(), target_h * 0.46));
+        tips.push((s1, p1, (dir * 0.7 + Vec3::Z * 0.7).normalize(), target_h * 0.31 * clump_scale));
+        tips.push((s2, p_mid, (dir * 0.6 + Vec3::Z * 0.8).normalize(), target_h * 0.33 * clump_scale));
+        tips.push((s2, p2, (dir * 0.5 + Vec3::Z * 0.85).normalize(), target_h * 0.35 * clump_scale));
+        // side twig off the outer half of the stem
+        let tw_side = if s % 2 == 0 { 1.0 } else { -1.0 };
+        let ang_tw = ang + tw_side * rng.range_f32(0.55, 1.05);
+        let dir_tw = Vec3::new(ang_tw.cos(), ang_tw.sin(), 0.0);
+        let p_tw0 = p_mid.lerp(p2, rng.range_f32(0.10, 0.40));
+        let p_tw1 = p_tw0
+            + dir_tw * (reach * rng.range_f32(0.28, 0.42))
+            + Vec3::new(0.0, 0.0, target_h * rng.range_f32(0.10, 0.22));
+        let s3 = push_seg(&mut segments, Some(s2), 3, p_tw0, p_tw1, target_h * 0.010, target_h * 0.006, false, 0.3);
+        let p_tw_mid = p_tw0.lerp(p_tw1, 0.55);
+        tips.push((s3, p_tw_mid, (dir_tw * 0.6 + Vec3::Z * 0.8).normalize(), target_h * 0.29 * clump_scale));
+        tips.push((s3, p_tw1, (dir_tw * 0.5 + Vec3::Z * 0.85).normalize(), target_h * 0.32 * clump_scale));
     }
 
     enforce_allometry_and_pipe_model(&mut segments, 2.4, 7.5e9, 740.0, 4.1);
-    let tex = shoot_texture(SpeciesPreset::AlpineShrub, params.season, [86, 108, 56], params.seed ^ 0xC8E0);
-    build_card_flora(
-        "creosote_shrub",
-        params,
-        segments,
-        &tips,
-        target_h,
+
+    let mut mesh = FloraMesh::new();
+    mesh.materials.push(MaterialSpec {
+        name: "creosote_shrub_bark".to_string(),
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 0.88,
+        metallic: 0.0,
+        alpha_mode: AlphaMode::Opaque,
+        double_sided: false,
+        texture_index: None,
+    });
+    let mut wood_prim = MeshPrimitive::new("creosote_shrub_wood", 0, false);
+    append_branch_tubes(
+        &mut wood_prim,
+        &segments,
         TubeStyle {
             base_color: [0.34, 0.30, 0.23],
             upper_color: [0.42, 0.37, 0.28],
@@ -807,12 +1032,102 @@ fn generate_creosote_shrub(params: &TreeParams) -> GeneratedFlora {
             ring_ridge_amp: 0.0,
             ring_ridge_freq: 0.0,
         },
-        tex,
-        [0.54, 0.64, 0.34],
-        [0.74, 0.80, 0.44],
-        4,
-        &mut rng,
-    )
+        target_h,
+    );
+    let wood_manifold = audit_manifold(&wood_prim.vertices, &wood_prim.indices);
+
+    mesh.materials.push(MaterialSpec {
+        name: "creosote_shrub_foliage".to_string(),
+        base_color: [1.0, 1.0, 1.0, 1.0],
+        roughness: 0.80,
+        metallic: 0.0,
+        // thin 3D leaf volume: Mask (cutout) lets the renderer apply the
+        // leaf transmission path (translucent mix + shadow transmission) so
+        // dense self-shadowed leaf clusters stay green from any sun angle.
+        alpha_mode: AlphaMode::Mask { cutoff: 0.5 },
+        double_sided: true,
+        texture_index: None,
+    });
+    let mut leaf_prim = MeshPrimitive::new("creosote_shrub_leaves", 1, true);
+    let leaf_on = params.season != Season::Winter || params.species.keeps_winter_foliage();
+    if leaf_on {
+        for &(seg_id, pos, dir, size) in &tips {
+            // 3D leaf volume: many folded diamond leaves scattered in a
+            // 3D shell around each tip (no big alpha cards -> no card
+            // self-shadow / dark blue-grey patch artifacts). Each leaf gets
+            // its own UV cell so the exporter's vertex-colour bake keeps the
+            // per-leaf tint variation instead of averaging one flat colour.
+            for _l in 0..n_leaves {
+                let theta = rng.range_f32(0.0, TAU);
+                let zc = rng.range_f32(-0.45, 1.0);
+                let rxy = (1.0 - zc * zc).max(0.0).sqrt();
+                let off_dir = Vec3::new(theta.cos() * rxy, theta.sin() * rxy, zc);
+                // bias toward the outer shell so the silhouette is leafy and
+                // the interior stays airy (less leaf-on-leaf shadow crush)
+                let rr = 0.38 + 0.62 * rng.range_f32(0.0, 1.0).sqrt();
+                let off = off_dir * (size * rr);
+                let base = pos + off + dir * (size * 0.08);
+                let mut ldir = off_dir * 0.8
+                    + dir * 0.35
+                    + Vec3::new(
+                        rng.range_f32(-0.25, 0.25),
+                        rng.range_f32(-0.25, 0.25),
+                        rng.range_f32(-0.10, 0.35),
+                    );
+                if ldir.length_squared() < 1e-4 {
+                    ldir = Vec3::Z;
+                }
+                let ldir = ldir.normalize();
+                let side0 = ldir.cross(Vec3::Z).normalize_or_zero();
+                let side0 = if side0.length_squared() > 0.1 { side0 } else { Vec3::X };
+                // random roll around the leaf axis so leaf planes face many
+                // directions (all-horizontal leaves were seen edge-on from a
+                // low camera and read as dark slivers)
+                let roll = rng.range_f32(0.0, std::f32::consts::PI);
+                let side = (side0 * roll.cos() + ldir.cross(side0) * roll.sin())
+                    .normalize_or_zero();
+                let side = if side.length_squared() > 0.1 { side } else { side0 };
+                let nrm = side.cross(ldir).normalize_or_zero();
+                let llen = size * rng.range_f32(0.24, 0.40);
+                let hw = llen * rng.range_f32(0.20, 0.29);
+                let tint = rng.range_f32(0.0, 1.0);
+                let c0 = [0.40 + 0.08 * tint, 0.54 + 0.10 * tint, 0.24 + 0.05 * tint, 1.0];
+                let c1 = [0.60 + 0.12 * tint, 0.76 + 0.14 * tint, 0.34 + 0.07 * tint, 1.0];
+                let j = [seg_id as u16, 0, 0, 0];
+                let wt = [1.0, 0.0, 0.0, 0.0];
+                // unique UV cell per leaf (44x44 grid)
+                let cell = leaf_prim.vertices.len() / 4;
+                let cu = (cell % 44) as f32 / 44.0 + 0.0114;
+                let cv = ((cell / 44) % 44) as f32 / 44.0 + 0.0114;
+                let hu = 0.0095;
+                let hv = 0.0095;
+                let mid = base + ldir * (llen * 0.45);
+                let tip = base + ldir * llen;
+                let b = leaf_prim.vertices.len() as u32;
+                leaf_prim.vertices.push(Vertex::new(base, nrm, [cu, cv - hv], c0, j, wt));
+                leaf_prim.vertices.push(Vertex::new(mid - side * hw, nrm, [cu - hu, cv], c0, j, wt));
+                leaf_prim.vertices.push(Vertex::new(mid + side * hw, nrm, [cu + hu, cv], c0, j, wt));
+                leaf_prim.vertices.push(Vertex::new(tip, nrm, [cu, cv + hv], c1, j, wt));
+                leaf_prim.indices.extend_from_slice(&[b, b + 1, b + 2, b + 1, b + 3, b + 2]);
+            }
+        }
+    }
+    let skeleton = BotanicalSkeleton {
+        species: params.species,
+        age,
+        season: params.season,
+        segments,
+    };
+    mesh.primitives.push(wood_prim);
+    mesh.primitives.push(leaf_prim);
+    let floating_leaves = audit_floating_leaves(&mesh, &skeleton, 1.6);
+    GeneratedFlora {
+        skeleton,
+        mesh,
+        wood_manifold,
+        floating_leaves,
+        silhouette_iou: None,
+    }
 }
 
 /// 8. Mediterranean Maquis / Chaparral Bush (`Pistacia lentiscus`): dense dark-olive dome shrub.

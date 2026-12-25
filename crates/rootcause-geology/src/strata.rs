@@ -202,7 +202,12 @@ pub fn eval_strata(p: Vec3, cfg: &StrataConfig, preset: RockPreset, seed: u64) -
     let strike = cfg.strike_dir();
     let fold = (fbm3(p * 0.25, 3, seed ^ 0xF01D) - 0.5) * 2.0 * cfg.fold_amplitude_m;
     let strat_coord = p.dot(bed_n) + fold;
-    let phase = strat_coord / cfg.bed_thickness_m.max(0.08);
+    // lateral bed-thickness variation + per-bed hash: uniform beds made
+    // sandstone read as identical stacked pancake layers
+    let bed_var = fbm3(p * 0.85, 2, seed ^ 0xB3D5);
+    let bed_thick = cfg.bed_thickness_m.max(0.08) * (0.78 + 0.44 * bed_var);
+    let phase = strat_coord / bed_thick;
+    let bed_hash = hash_2i(phase.floor() as i32, 0, seed ^ 0x5ED1);
     let sheet = alpine_sheet_noise(p, strike, bed_n, seed ^ 0x54EE);
 
     // Sawtooth-stepped sedimentary hardness profile (sharp overhang tops + undercut soft marl bases)
@@ -230,10 +235,15 @@ pub fn eval_strata(p: Vec3, cfg: &StrataConfig, preset: RockPreset, seed: u64) -
             (disp, rgb)
         }
         RockPreset::Sandstone => {
-            // Pronounced horizontal/tilted undercut cross-beds in warm ochre/terracotta
+            // Pronounced horizontal/tilted undercut cross-beds in warm ochre/
+            // terracotta; per-bed depth variation + pitting breaks the uniform
+            // stacked-slab look into uneven eroded ledges
             let cross = (p.dot(strike) * 1.4 + strat_coord * 2.8).sin() * 0.15;
-            let disp =
-                (bed_step * 0.20 + cross * 0.05) * cfg.undercut_strength + (sheet - 0.5) * 0.08;
+            let bed_amp = 0.55 + 0.90 * bed_hash;
+            let pit = fbm3(p * 4.2, 3, seed ^ 0x9175) - 0.5;
+            let disp = (bed_step * 0.20 * bed_amp + cross * 0.05) * cfg.undercut_strength
+                + (sheet - 0.5) * 0.10
+                + pit * 0.06;
             let band_tint = (phase * 0.73).sin() * 0.5 + 0.5;
             let rgb = [
                 (0.58 + 0.16 * band_tint - 0.10 * (1.0 - hardness)).clamp(0.10, 0.92),

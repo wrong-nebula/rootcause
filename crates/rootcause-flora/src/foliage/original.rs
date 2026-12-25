@@ -164,32 +164,69 @@ fn leafy_spray(canvas: &mut Canvas, species: SpeciesPreset, rng: &mut Determinis
     canvas.paint(blade, axis(0.81), Vec2::new(70., 126.), width * 0.8, 1.07);
 }
 
+/// Creosote bush (Larrea tridentata): many small resinous olive-green
+/// leaflets in opposite pairs along a twig. The shrub previously reused the
+/// alpine-shrub needle pad (21% alpha coverage), so bushes read as sparse
+/// dark spikes; this spray covers ~40% of the card and reads as leafy scrub.
+fn creosote_spray(canvas: &mut Canvas, rng: &mut DeterministicRng) {
+    // Creosote scrub: many small, narrow, grey-green leaflets along wiry twigs
+    // (broad 22 px leaves read as a lush tropical shrub in arid scenes).
+    let base = Vec2::new(63., 0.);
+    let tip = Vec2::new(64., 122.);
+    canvas.twig(base, tip, 1.3);
+    for i in 0..16 {
+        let t = (i as f32 + 0.5) / 17.0;
+        let node = base.lerp(tip, t);
+        for side in [-1., 1.] {
+            let dir = Vec2::new(side * rng.range_f32(0.55, 0.95), rng.range_f32(0.35, 0.75)).normalize();
+            let start = node + dir * 2.;
+            canvas.twig(node, start, 0.7);
+            let len = 15.0 * (1.08 - 0.25 * t) * rng.range_f32(0.92, 1.08);
+            canvas.paint(Blade::Oval, start, start + dir * len, 4.2, rng.range_f32(0.86, 1.06));
+            let mid = start + dir * (len * 0.50);
+            let dir2 = Vec2::new(side * rng.range_f32(0.10, 0.50), rng.range_f32(0.60, 0.95)).normalize();
+            canvas.paint(Blade::Oval, mid, mid + dir2 * len * 0.65, 3.4, rng.range_f32(0.82, 1.02));
+            let outer = start + dir * (len * 0.95);
+            let dir3 = Vec2::new(side * rng.range_f32(0.15, 0.60), rng.range_f32(0.55, 0.95)).normalize();
+            canvas.paint(Blade::Oval, outer, outer + dir3 * len * 0.50, 3.0, rng.range_f32(0.80, 1.0));
+        }
+    }
+    canvas.paint(Blade::Oval, tip - Vec2::new(0., 4.), tip + Vec2::new(0., 4.), 3.0, 1.05);
+}
+
 fn maple(canvas: &mut Canvas, rng: &mut DeterministicRng) {
-    let fork = Vec2::new(63., 34.);
-    canvas.twig(Vec2::new(63., 0.), fork, 1.45);
-    // Opposite leaves. The blade's seven points join at an undivided palm.
-    for side in [-1., 1.] {
-        let direction = Vec2::new(side * 0.60, 0.80);
-        let palm = fork + direction * 22.;
-        canvas.twig(fork, palm, 1.);
-        canvas.paint(
-            Blade::Oval,
-            palm - direction * 4.,
-            palm + direction * 22.,
-            9.,
-            1.,
-        );
-        for lobe in -3i32..=3 {
-            let a = lobe as f32 * 0.39;
-            let dir = Vec2::from_angle(a).rotate(direction);
-            let len = (47. - 4.4 * lobe.abs() as f32) * rng.range_f32(0.95, 1.04);
+    let base = Vec2::new(63., 0.);
+    let fork = Vec2::new(63., 32.);
+    let tip = Vec2::new(64., 88.);
+    canvas.twig(base, fork, 1.45);
+    canvas.twig(fork, tip, 1.1);
+    // Three pairs of opposite palmate leaves along the shoot (fork, mid and
+    // upper) — one pair left the spray 83% see-through alpha, so canopies
+    // read as pale grey sky showing through the cards.
+    for (anchor, scale) in [(fork, 1.0f32), (fork.lerp(tip, 0.30), 0.92), (fork.lerp(tip, 0.60), 0.82), (fork.lerp(tip, 0.86), 0.70)] {
+        for side in [-1., 1.] {
+            let direction = Vec2::new(side * 0.72, 0.70);
+            let palm = anchor + direction * 20. * scale;
+            canvas.twig(anchor, palm, 1.);
             canvas.paint(
-                Blade::MapleLobe,
-                palm,
-                palm + dir * len,
-                len * 0.18,
-                0.94 + 0.025 * lobe as f32,
+                Blade::Oval,
+                palm - direction * 4. * scale,
+                palm + direction * 20. * scale,
+                9. * scale,
+                1.,
             );
+            for lobe in -3i32..=3 {
+                let a = lobe as f32 * 0.39;
+                let dir = Vec2::from_angle(a).rotate(direction);
+                let len = (46. - 4.4 * lobe.abs() as f32) * scale * rng.range_f32(0.95, 1.04);
+                canvas.paint(
+                    Blade::MapleLobe,
+                    palm,
+                    palm + dir * len,
+                    len * 0.24,
+                    0.94 + 0.025 * lobe as f32,
+                );
+            }
         }
     }
 }
@@ -200,19 +237,21 @@ fn needle_shoot(canvas: &mut Canvas, species: SpeciesPreset, rng: &mut Determini
     let tip = Vec2::new(67., 105.);
     canvas.twig(base, tip, 1.8);
     if species == EuropeanLarch {
-        for i in 0..6 {
-            let t = (i as f32 + 0.7) / 7.;
+        // Larch spur shoots: denser needle rosettes (coverage 25% -> ~50%) so
+        // autumn larches read as foliage, not bare poles with detached cards.
+        for i in 0..12 {
+            let t = (i as f32 + 0.7) / 13.;
             let spur = base.lerp(tip, t) + Vec2::new(if i % 2 == 0 { -5. } else { 5. }, 2.);
             canvas.twig(base.lerp(tip, t), spur, 1.);
-            for k in 0..20 {
-                let a = k as f32 * TAU / 20. + rng.range_f32(-0.10, 0.10);
-                let reach = rng.range_f32(17., 28.) * (0.65 + 0.35 * (PI * t).sin());
+            for k in 0..60 {
+                let a = k as f32 * TAU / 60. + rng.range_f32(-0.10, 0.10);
+                let reach = rng.range_f32(24., 38.) * (0.65 + 0.35 * (PI * t).sin());
                 let direction = Vec2::from_angle(a) * Vec2::new(1., 0.65) + Vec2::Y * 0.48;
                 canvas.paint(
                     Blade::Needle,
                     spur,
                     spur + direction * reach,
-                    1.1,
+                    2.3,
                     rng.range_f32(0.8, 1.15),
                 );
             }
@@ -225,43 +264,44 @@ fn needle_shoot(canvas: &mut Canvas, species: SpeciesPreset, rng: &mut Determini
             let end = node + Vec2::new(43. * side, 40.);
             canvas.twig(node, end, 1.);
             let dir = (end - node).normalize();
-            for i in 0..18 {
-                let t = (i as f32 + 0.5) / 19.;
+            for i in 0..26 {
+                let t = (i as f32 + 0.5) / 27.;
                 let origin = node.lerp(end, t);
                 let flank = if i % 2 == 0 { 1. } else { -1. };
-                let reach = 13. * (0.60 + 0.4 * (PI * t).sin());
+                let reach = 15. * (0.60 + 0.4 * (PI * t).sin());
                 canvas.paint(
                     Blade::Needle,
                     origin,
                     origin + (dir.perp() * flank + 0.58 * dir) * reach,
-                    1.1,
+                    1.35,
                     rng.range_f32(0.86, 1.04),
                 );
             }
         }
     }
     let fascicle = matches!(species, ScotsPine | AlpineShrub);
-    let count = if fascicle { 38 } else { 51 };
+    let count = if fascicle { 170 } else if species == NorwaySpruce { 780 } else { 108 };
     for i in 0..count {
         let t = (i as f32 + 0.5) / count as f32;
         let node = base.lerp(tip, t);
         let side = if i % 2 == 0 { -1. } else { 1. };
         let length = match species {
             CoastalRedwood => 34. * (0.48 + 0.52 * (PI * t).sin()),
-            NorwaySpruce => rng.range_f32(11., 26.),
-            AlpineShrub => rng.range_f32(19., 31.),
-            _ => rng.range_f32(29., 47.),
+            NorwaySpruce => rng.range_f32(30., 58.),
+            AlpineShrub => rng.range_f32(22., 36.),
+            _ => rng.range_f32(32., 52.),
         };
         let elevation = match species {
             CoastalRedwood => 0.15 + 0.5 * t,
-            NorwaySpruce => rng.range_f32(-0.05, 1.1),
+            NorwaySpruce => rng.range_f32(-0.45, 1.2),
             _ => rng.range_f32(0.25, 1.3),
         };
-        for k in 0..if fascicle { 2 } else { 1 } {
-            let dir = Vec2::new(side, elevation + k as f32 * 0.28).normalize();
+        for k in 0..if fascicle { 4 } else { 1 } {
+            let dir = Vec2::new(side, elevation + k as f32 * 0.18).normalize();
             let projection = if species == NorwaySpruce {
-                // Needles encircle spruce shoots. Foreshorten the ones facing the viewer.
-                Vec2::new((i as f32 * 2.40).cos().abs(), 1.)
+                // Needles encircle spruce shoots. Foreshorten the ones facing the viewer
+                // (kept mild: strong foreshortening left the shoot see-through).
+                Vec2::new(0.78 + 0.22 * (i as f32 * 2.40).cos().abs(), 1.)
             } else {
                 Vec2::ONE
             };
@@ -271,9 +311,13 @@ fn needle_shoot(canvas: &mut Canvas, species: SpeciesPreset, rng: &mut Determini
                 node,
                 end,
                 if species == CoastalRedwood {
-                    1.65
+                    1.9
+                } else if species == NorwaySpruce {
+                    4.2
+                } else if fascicle {
+                    2.6
                 } else {
-                    1.15
+                    1.4
                 },
                 rng.range_f32(0.80, 1.16),
             );
@@ -301,6 +345,7 @@ pub(crate) fn shoot_texture(
             image.twig(Vec2::new(64., 0.), start, 2.);
             image.paint(Blade::Oval, start, Vec2::new(65., 126.), 51., 1.);
         }
+        SpeciesPreset::CreosoteShrub => creosote_spray(&mut image, &mut rng),
         _ => leafy_spray(&mut image, species, &mut rng),
     }
     let name = if species == SpeciesPreset::EuropeanBeech {

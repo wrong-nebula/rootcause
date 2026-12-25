@@ -139,18 +139,30 @@ impl RockField {
                 }
             }
             RockPreset::Sandstone => {
-                // Flat-topped mesa/butte block with stepped horizontal benches
+                // Flat-topped mesa/butte block with stepped benches + a third
+                // offset shoulder lobe so the silhouette is not one rounded slab
                 lobes.push(make_lobe(
                     Vec3::new(0.0, 0.0, -r * 0.08),
-                    Vec3::new(r * 0.98, r * 0.80, r * 0.64),
+                    Vec3::new(r * rng.range_f32(0.90, 1.04), r * rng.range_f32(0.72, 0.86), r * 0.64),
                     rng.range_f32(-0.3, 0.3),
                     0.04,
                 ));
                 lobes.push(make_lobe(
                     Vec3::new(r * 0.22, -r * 0.12, r * 0.28),
-                    Vec3::new(r * 0.76, r * 0.64, r * 0.42),
+                    Vec3::new(r * rng.range_f32(0.62, 0.80), r * rng.range_f32(0.54, 0.68), r * 0.42),
                     rng.range_f32(-0.3, 0.3),
                     -0.05,
+                ));
+                let ang_s = rng.range_f32(0.0, std::f32::consts::TAU);
+                lobes.push(make_lobe(
+                    Vec3::new(ang_s.cos() * r * 0.42, ang_s.sin() * r * 0.34, -r * 0.16),
+                    Vec3::new(
+                        r * rng.range_f32(0.44, 0.62),
+                        r * rng.range_f32(0.36, 0.52),
+                        r * rng.range_f32(0.34, 0.48),
+                    ),
+                    ang_s,
+                    rng.range_f32(-0.18, 0.18),
                 ));
             }
             RockPreset::Limestone => {
@@ -231,6 +243,14 @@ impl RockField {
         // Macro geological angularity (facet-warping fBm so rocks look chiseled, not spherical)
         let macro_n = fbm3(p * (1.25 / self.size_m.max(0.5)), 3, self.seed ^ 0xA460);
         d += (macro_n - 0.5) * self.size_m * 0.16;
+        // Sandstone: medium-scale chiseled erosion + pitted faces (smooth SDF
+        // slabs read as moulded clay at 1080p)
+        if self.preset == RockPreset::Sandstone {
+            let chisel = fbm3(p * (3.1 / self.size_m.max(0.5)), 4, self.seed ^ 0x5A1D);
+            d += (chisel - 0.5) * self.size_m * 0.075;
+            let fine = fbm3(p * (7.5 / self.size_m.max(0.5)), 3, self.seed ^ 0x5A2E);
+            d += (fine - 0.5) * self.size_m * 0.022;
+        }
 
         // Columnar basalt stepped top platforms per Voronoi column
         if self.preset == RockPreset::Basalt {
@@ -241,7 +261,8 @@ impl RockField {
 
         // Sandstone mesa flat-ish top + dramatic undercut strata
         if self.preset == RockPreset::Sandstone {
-            let top_cap = p.z - self.size_m * 0.34;
+            let top_warp = fbm3(p * (1.7 / self.size_m.max(0.5)), 2, self.seed ^ 0x70F1) - 0.5;
+            let top_cap = p.z - (self.size_m * 0.34 + top_warp * self.size_m * 0.10);
             d = -smin(-d, -top_cap, self.size_m * 0.08);
         }
 

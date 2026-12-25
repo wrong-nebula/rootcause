@@ -17,7 +17,7 @@ use crate::{
 };
 use glam::Vec3;
 use rootcause_core::{
-    audit_manifold, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive,
+    audit_manifold, AlphaMode, DeterministicRng, FloraMesh, MaterialSpec, MeshPrimitive, Vertex,
 };
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{PI, TAU};
@@ -266,6 +266,68 @@ pub fn generate(params: &TreeParams) -> GeneratedFlora {
         }
     }
 
+    // Opaque dark-green pad cores sit just under the needle cards so each
+    // horizontal pad reads as a solid mass of foliage from below instead of
+    // a see-through net of needles showing pale sky through the gaps.
+    if !is_blueprint && !terminal_pads.is_empty() {
+        mesh.materials.push(MaterialSpec {
+            name: "scots_pine_pad_core".to_string(),
+            base_color: [0.09, 0.15, 0.065, 1.0],
+            roughness: 0.86,
+            metallic: 0.0,
+            alpha_mode: AlphaMode::Opaque,
+            double_sided: true,
+            texture_index: None,
+        });
+        let mut core_prim = MeshPrimitive::new("scots_pine_pad_core", 2, true);
+        for &(seg_id, tip, _dir, pad_scale) in &terminal_pads {
+            let ps = pad_scale * 1.24;
+            let n = 9usize;
+            let rot = rng.range_f32(0.0, TAU);
+            let center = tip + Vec3::new(0.0, 0.0, 0.03 * ps);
+            let tint_c = [
+                0.78 + rng.range_f32(-0.08, 0.08),
+                0.84 + rng.range_f32(-0.06, 0.06),
+                0.66,
+                1.0,
+            ];
+            let joints = [seg_id as u16, 0, 0, 0];
+            let weights = [1.0, 0.0, 0.0, 0.0];
+            let base = core_prim.vertices.len() as u32;
+            core_prim.vertices.push(Vertex::new(
+                center,
+                Vec3::Z,
+                [0.5, 0.5],
+                tint_c,
+                joints,
+                weights,
+            ));
+            for k in 0..n {
+                let a = rot + k as f32 * TAU / n as f32;
+                let rr = ps * rng.range_f32(0.50, 0.72);
+                let p = center
+                    + Vec3::new(
+                        a.cos() * rr,
+                        a.sin() * rr,
+                        -0.12 * rr + rng.range_f32(-0.02, 0.02) * ps,
+                    );
+                core_prim.vertices.push(Vertex::new(
+                    p,
+                    Vec3::Z,
+                    [0.5, 0.5],
+                    tint_c,
+                    joints,
+                    weights,
+                ));
+            }
+            for k in 0..n {
+                let a = base + 1 + k as u32;
+                let b = base + 1 + ((k + 1) % n) as u32;
+                core_prim.indices.extend_from_slice(&[base, a, b]);
+            }
+        }
+        mesh.primitives.push(core_prim);
+    }
     mesh.primitives.push(wood_prim);
     mesh.primitives.push(needle_prim);
 

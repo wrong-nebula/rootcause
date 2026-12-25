@@ -135,7 +135,12 @@ fn mesh_chain(
     }
 
     let first = &segments[chain[0]];
-    let radial_segs: usize = if first.order == 0 && !first.is_petiole {
+    // High-lobe fluted stems (saguaro cactus, 12 ribs) need fluting along the
+    // whole stem/arm and enough radial segments to resolve every lobe.
+    let flute_whole = style.root_flute_amp > 0.0 && style.root_flute_lobes >= 10.0;
+    let radial_segs: usize = if flute_whole {
+        (style.root_flute_lobes as usize * 4).max(16)
+    } else if first.order == 0 && !first.is_petiole {
         12
     } else if first.order == 1 {
         8
@@ -334,8 +339,9 @@ fn mesh_chain(
                 (j as f32 / radial_segs as f32) * TAU
             };
             let dir = n_vec * theta.cos() + b_vec * theta.sin();
-            let flute = if st.is_trunk_base && style.root_flute_amp > 0.0 {
-                1.0 + style.root_flute_amp * (theta * style.root_flute_lobes).cos()
+            let flute = if (st.is_trunk_base || flute_whole) && style.root_flute_amp > 0.0 {
+                let taper = if st.is_trunk_base { 1.0 } else { 0.9 };
+                1.0 + style.root_flute_amp * taper * (theta * style.root_flute_lobes).cos()
             } else {
                 1.0
             };

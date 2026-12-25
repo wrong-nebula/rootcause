@@ -274,6 +274,8 @@ pub struct EvalReport {
 pub struct SceneSnapshot {
     pub seed: u64,
     pub target: EngineTarget,
+    /// Procedural PBR texture resolution for GLB export (0 = engine default 512).
+    pub tex_res: u32,
     pub assets: Arc<BTreeMap<String, Arc<AssetRecord>>>,
 }
 
@@ -282,6 +284,7 @@ impl Default for SceneSnapshot {
         Self {
             seed: 42,
             target: EngineTarget::ThreeJs,
+            tex_res: 0,
             assets: Arc::new(BTreeMap::new()),
         }
     }
@@ -461,6 +464,13 @@ impl RootcauseSession {
                             .ok_or_else(|| "target(...) requires a string target".to_string())?;
                         next_state.target = EngineTarget::parse(t_str)
                             .ok_or_else(|| format!("unknown target `{t_str}`"))?;
+                    }
+                    "tex_res" => {
+                        let r = call
+                            .pos(0)
+                            .and_then(|v| v.as_u64())
+                            .ok_or_else(|| "tex_res(...) requires an integer pixel size".to_string())?;
+                        next_state.tex_res = (r as u32).clamp(64, 2048);
                     }
                     other => return Err(format!("unknown directive `{other}`")),
                 },
@@ -789,6 +799,7 @@ impl RootcauseSession {
             age: rec.age,
             season: rec.season.clone(),
             lint_clean: rec.lint.is_empty(),
+            pbr_tex_res: self.current.tex_res,
         };
 
         match format {
@@ -1276,6 +1287,7 @@ impl RootcauseSession {
                             age: rec.age,
                             season: rec.season.clone(),
                             lint_clean: rec.lint.is_empty(),
+                            pbr_tex_res: self.current.tex_res,
                         };
                         let bytes = export_flora_glb(&lod.mesh, &rec.skin, rec.biomech.as_ref(), &lod_glb_meta);
                         std::fs::write(&p, bytes).map_err(|e| e.to_string())?;

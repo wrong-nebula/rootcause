@@ -163,7 +163,7 @@ pub fn material_for_species(species: SpeciesPreset, is_petiole: bool) -> Biomech
             density_kg_m3: 760.0,
             petiole_torsion_ratio: 0.24,
         },
-        SpeciesPreset::TussockGrass | SpeciesPreset::MeadowGrassSeedhead | SpeciesPreset::MarshReed | SpeciesPreset::ArcticSedge => BiomechMaterial {
+        SpeciesPreset::TussockGrass | SpeciesPreset::LawnGrass | SpeciesPreset::MeadowGrassSeedhead | SpeciesPreset::MarshReed | SpeciesPreset::ArcticSedge => BiomechMaterial {
             youngs_modulus_pa: 1.5e9,
             density_kg_m3: 700.0,
             petiole_torsion_ratio: 0.18,

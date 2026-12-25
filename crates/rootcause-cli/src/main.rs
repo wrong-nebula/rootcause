@@ -364,6 +364,7 @@ fn run_leaf_cmd(args: &[String]) {
         age: 1.0,
         season: "summer".to_string(),
         lint_clean: true,
+        pbr_tex_res: 0,
     };
     let glb_bytes = export_flora_glb(&leaf.mesh, &empty_skin, None, &meta);
     let png_bytes = render_quad_studio_png(
@@ -975,6 +976,7 @@ fn main() {
                 age: opts.params.age,
                 season: format!("{:?}", opts.params.season).to_lowercase(),
                 lint_clean,
+                pbr_tex_res: 0,
             };
             let glb_bytes = export_flora_glb_animated(&flora.mesh, &skin, Some(&rig), Some(&sim), &meta);
 
@@ -1056,6 +1058,7 @@ fn main() {
                 age: opts.params.age,
                 season: format!("{:?}", opts.params.season).to_lowercase(),
                 lint_clean,
+                pbr_tex_res: 0,
             };
             let glb_bytes = export_flora_glb(&flora.mesh, &skin, Some(&rig), &meta);
             let png_bytes = render_quad_studio_png(
@@ -1446,6 +1449,7 @@ fn main() {
                                 age: 1.0,
                                 season: "summer".to_string(),
                                 lint_clean: true,
+                                pbr_tex_res: 0,
                             },
                         );
                         let (r16, min_z, max_z, ue5_z_scale) = hf.encode_r16();

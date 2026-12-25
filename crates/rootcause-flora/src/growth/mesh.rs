@@ -42,7 +42,7 @@ pub(crate) fn build(skeleton: BotanicalSkeleton, seed: u64) -> GeneratedFlora {
                 let green = match (species, season) {
                     (SpeciesPreset::SouthernMagnolia, _) => [48, 84, 52],
                     (SpeciesPreset::LiveOak, _) => [74, 99, 53],
-                    (SpeciesPreset::NorwaySpruce, _) => [60, 91, 65],
+                    (SpeciesPreset::NorwaySpruce, _) => [95, 136, 96],
                     (SpeciesPreset::EuropeanLarch, Season::Autumn) => [195, 153, 55],
                     (SpeciesPreset::EuropeanLarch, Season::Spring) => [125, 163, 75],
                     (SpeciesPreset::EuropeanLarch, _) => [86, 126, 60],

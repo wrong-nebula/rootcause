@@ -214,8 +214,14 @@ pub fn generate_procedural_pbr_maps(
     base_metallic: f32,
     seed: u64,
     include_albedo: bool,
+    tex_res: u32,
 ) -> ProceduralPbrMaps {
-    let res = 128usize;
+    // Resolution is caller-controlled: `tex_res(N)` in the pipe (0 = engine
+    // default 512, was hardcoded 128 — 128 px tiled over a 100 m terrain or a
+    // large boulder read as blurred clay at 1080p). Bump slope is rescaled so
+    // normals keep the same strength as the 128 px calibration.
+    let res = if tex_res == 0 { 512usize } else { (tex_res as usize).clamp(64, 2048) };
+    let res_scale = res as f32 / 128.0;
     let s32 = (seed as u32) ^ ((seed >> 32) as u32) ^ 0x9E37_79B9;
 
     let mut height = vec![0.5f32; res * res];
@@ -495,8 +501,8 @@ pub fn generate_procedural_pbr_maps(
             let xp = (px + 1) % res;
             let idx = py * res + px;
 
-            let dx = (height[py * res + xp] - height[py * res + xm]) * bump_strength;
-            let dy = (height[yp * res + px] - height[ym * res + px]) * bump_strength;
+            let dx = (height[py * res + xp] - height[py * res + xm]) * bump_strength * res_scale;
+            let dy = (height[yp * res + px] - height[ym * res + px]) * bump_strength * res_scale;
             let nx = -dx;
             let ny = -dy;
             let nz = 1.0f32;
@@ -567,6 +573,7 @@ mod tests {
             0.0,
             42,
             true,
+            0,
         );
         let b = generate_procedural_pbr_maps(
             ProceduralMaterialKind::BarkBirch,
@@ -575,6 +582,7 @@ mod tests {
             0.0,
             42,
             true,
+            0,
         );
         assert_eq!(a.albedo, b.albedo);
         assert_eq!(a.normal, b.normal);

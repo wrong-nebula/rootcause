@@ -144,6 +144,7 @@ pub fn export_impostor_bundle(
         age,
         season: season.to_string(),
         lint_clean: lint_issues.is_empty(),
+        pbr_tex_res: 0,
     };
     let proxy_glb = export_flora_glb(&proxy_mesh, &empty_skin, None, &meta);
 
@@ -215,6 +216,7 @@ pub fn export_smart_impostor_bundle(
         age,
         season: season.to_string(),
         lint_clean: bake.clipped_vertices == 0,
+        pbr_tex_res: 0,
     };
     let proxy_box_glb = export_flora_glb(&box_mesh, &empty_skin, None, &meta);
 
@@ -285,6 +287,7 @@ mod tests {
                 age: params.age,
                 season: "summer".to_string(),
                 lint_clean: lint.is_empty(),
+                pbr_tex_res: 0,
             };
 
             let a = export_flora_glb(&flora.mesh, &skin, Some(&rig), &meta);

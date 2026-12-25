@@ -296,6 +296,7 @@ fn fuzz_200_randomized_trees_across_all_species_ages_strata_seasons_and_heights(
                 age,
                 season: format!("{season:?}").to_lowercase(),
                 lint_clean: true,
+                pbr_tex_res: 0,
             };
             let glb_a = export_flora_glb(&flora.mesh, &skin, Some(&rig), &meta);
             assert_glb_structural_integrity(&glb_a, skin.joints.len(), &ctx);
@@ -806,6 +807,7 @@ fn m13_quigley_gust_sway_petiole_twist_pp2_exr_and_animated_glb() {
             age: 0.85,
             season: "summer".to_string(),
             lint_clean: true,
+            pbr_tex_res: 0,
         };
         let glb = export_flora_glb_animated(&flora.mesh, &skin, Some(&rig), Some(&sim), &meta);
         assert_glb_structural_integrity(&glb, skin.joints.len(), species.slug());

@@ -21,6 +21,8 @@ pub struct GlbMetadata {
     pub age: f32,
     pub season: String,
     pub lint_clean: bool,
+    /// Procedural PBR map resolution in px (0 = engine default 512).
+    pub pbr_tex_res: u32,
 }
 
 /// Export a canonical `FloraMesh` + `SkinRig` (+ optional `BiomechRig` summary) to glTF 2.0 `.glb` bytes.
@@ -95,7 +97,7 @@ pub fn export_flora_glb_with_terrain_pbr(
         }
     }
 
-    bake_universal_pbr_albedo(&mut remapped);
+    bake_universal_pbr_albedo(&mut remapped, meta.pbr_tex_res);
     tex_repeat.resize(remapped.textures.len(), false);
     mat_extra_normal.resize(remapped.materials.len(), None);
     mat_extra_mr.resize(remapped.materials.len(), None);
@@ -127,6 +129,7 @@ pub fn export_flora_glb_with_terrain_pbr(
                 remapped.materials[mi].metallic,
                 meta.seed ^ (mi as u64).wrapping_mul(0x9E37_79B9),
                 include_albedo,
+                meta.pbr_tex_res,
             );
             if let Some(albedo_tex) = maps.albedo {
                 let ti = remapped.textures.len();
@@ -731,7 +734,7 @@ fn linear_to_srgb_u8(c: f32) -> u8 {
 ///   channel-wise `max(v.color)` into `mat.base_color` and normalize `COLOR_0 /= max` so
 ///   `baseColorFactor * COLOR_0` remains mathematically identical while `baseColorFactor` alone
 ///   carries the true material color instead of `[1,1,1,1]`.
-fn bake_universal_pbr_albedo(mesh: &mut FloraMesh) {
+fn bake_universal_pbr_albedo(mesh: &mut FloraMesh, tex_res: u32) {
     let prim_count = mesh.primitives.len();
     for pi in 0..prim_count {
         if mesh.primitives[pi].vertices.is_empty() || mesh.primitives[pi].indices.len() < 3 {
@@ -790,7 +793,10 @@ fn bake_universal_pbr_albedo(mesh: &mut FloraMesh) {
 
         let base = mesh.materials[own_mat_idx].base_color;
         if is_unit_uv_sheet {
-            let res = 128usize;
+            // Vertex-colour bake resolution: engine default 512 (was 128 —
+            // a 128 px sheet stretched across a 100 m terrain read as a
+            // blurred colour smear at 1080p); overridable with `tex_res(N)`.
+            let res = if tex_res == 0 { 512usize } else { (tex_res as usize).clamp(64, 2048) };
             let mut accum = vec![[0.0f32; 4]; res * res];
             let prim = &mesh.primitives[pi];
             for tri in prim.indices.chunks_exact(3) {

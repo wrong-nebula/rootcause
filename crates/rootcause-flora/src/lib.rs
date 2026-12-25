@@ -55,6 +55,8 @@ pub enum SpeciesPreset {
     AlpineShrub,
     /// Understory dense arching tussock grass clump (`Festuca`).
     TussockGrass,
+    /// Understory short dense fine-bladed turf patch for lawns and sports pitches.
+    LawnGrass,
     LiveOak,
     AmericanElm,
     NorwaySpruce,
@@ -105,6 +107,7 @@ impl SpeciesPreset {
             "fern" | "woodland_fern" => Some(Self::Fern),
             "alpine_shrub" | "shrub" | "krummholz" => Some(Self::AlpineShrub),
             "tussock_grass" | "tussock" | "grass" => Some(Self::TussockGrass),
+            "lawn_grass" | "lawn" | "turf" | "turf_grass" | "football_turf" | "short_grass" => Some(Self::LawnGrass),
             "acacia_umbrella" | "acacia" => Some(Self::AcaciaUmbrella),
             "tropical_palm" | "coconut_palm" | "palm" => Some(Self::TropicalPalm),
             "mangrove_stilt" | "mangrove" => Some(Self::MangroveStilt),
@@ -138,6 +141,7 @@ impl SpeciesPreset {
             Self::Fern => "fern",
             Self::AlpineShrub => "alpine_shrub",
             Self::TussockGrass => "tussock_grass",
+            Self::LawnGrass => "lawn_grass",
             Self::AcaciaUmbrella => "acacia_umbrella",
             Self::TropicalPalm => "tropical_palm",
             Self::MangroveStilt => "mangrove_stilt",
@@ -181,6 +185,7 @@ impl SpeciesPreset {
             Self::Fern
                 | Self::AlpineShrub
                 | Self::TussockGrass
+                | Self::LawnGrass
                 | Self::SaguaroCactus
                 | Self::JoshuaYucca
                 | Self::CreosoteShrub
@@ -203,6 +208,7 @@ impl SpeciesPreset {
             Self::Fern,
             Self::AlpineShrub,
             Self::TussockGrass,
+            Self::LawnGrass,
             Self::LiveOak,
             Self::AmericanElm,
             Self::NorwaySpruce,

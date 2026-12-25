@@ -6,7 +6,7 @@ use thiserror::Error;
 /// Compact (~420-token) language spec returned by `rootcause spec` and MCP `inspect(detail="spec")`.
 pub const ROOTCAUSE_PIPE_SPEC: &str = "\
 Rootcause-Pipe v1 (meters, RH Z-up, deterministic u64 seed):
-Directives: units(\"m\"); seed(42); target(\"three_js\"|\"godot4\"|\"unity\"|\"unreal5\")
+Directives: units(\"m\"); seed(42); target(\"three_js\"|\"godot4\"|\"unity\"|\"unreal5\"); tex_res(512)
 Bindings:   name = <constructor> | <stage> | ...
 Constructors:
   tree(species, growth=\"annual\", years=60) or
@@ -443,7 +443,7 @@ impl Parser {
                 let pipeline = self.parse_pipeline()?;
                 return Ok(Statement::Binding { name, pipeline });
             }
-            if matches!(name.as_str(), "units" | "seed" | "target")
+            if matches!(name.as_str(), "units" | "seed" | "target" | "tex_res")
                 && matches!(self.toks.get(self.pos + 1).map(|t| &t.kind), Some(TokKind::LParen))
             {
                 let call = self.parse_stage_call()?;
